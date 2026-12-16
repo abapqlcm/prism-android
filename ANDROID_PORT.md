@@ -150,6 +150,9 @@ Fix cycles so far (all against the first green goal, skeleton compile):
     replaced with classic `isMinifyEnabled = false` / `isShrinkResources = false`. NOTE for
     future template refreshes: any file re-fetched from the CLI template must be re-checked
     against the pinned AGP version.
+12. compileSdk/targetSdk pinned to **34**: the ubuntu-26.04 runner image ships only the
+    `android-34` platform (not 37), and remote sdkmanager cannot fetch 37. Raise back to
+    36/37 later ONLY by installing the platform in the workflow.
 
 ### Step 3 — Repository hygiene (done)
 
