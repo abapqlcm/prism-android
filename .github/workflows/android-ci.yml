@@ -1,0 +1,76 @@
+name: Android CI
+
+# Minimal Android debug APK build for the Prism Android port.
+# Full log stays in GitHub Actions; features are ported incrementally
+# (see ANDROID_PORT.md at the repository root).
+
+on:
+  push:
+    branches: [android-port]
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Debug APK (aarch64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (stable + Android target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK and SDK platform 37
+        run: |
+          sdkmanager --install "ndk;27.0.12077973" > /dev/null
+          sdkmanager --install "platforms;android-37" "build-tools;37.0.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build debug APK (aarch64)
+        env:
+          # disable incremental compilation to reduce cache churn on CI
+          CARGO_INCREMENTAL: 0
+        run: npx tauri android build --target aarch64 --debug
+
+      - name: Locate APK
+        id: apk
+        run: |
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -type f | head -n 1)
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "Found APK: $APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: prism-android-debug-aarch64
+          path: app/${{ steps.apk.outputs.apk }}
+          if-no-files-found: error

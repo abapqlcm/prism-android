@@ -1,7 +1,11 @@
 /target
 **/node_modules
 **/dist
-/app/src-tauri/gen
+/app/src-tauri/gen/android/.gradle
+/app/src-tauri/gen/android/build
+/app/src-tauri/gen/android/buildSrc/build
+/app/src-tauri/gen/android/local.properties
+/app/src-tauri/gen/android/.idea
 /app/src-tauri/target
 /extension/build
 /packaging/out
@@ -16,3 +20,8 @@ Thumbs.db
 
 # Rendered films ship as release assets (too large for git)
 /marketing/video/*.mp4
+
+# session-local files (never commit)
+/audit-report.md
+/.local/
+/.local-py/

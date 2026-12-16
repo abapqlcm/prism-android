@@ -1,0 +1,90 @@
+# Prism Android Port — Status & Roadmap
+
+This file is the persistent log of the Android port. It is updated after every
+step so a fresh session (no memory) can continue exactly where this one left off.
+
+- **Base upstream**: https://github.com/FortoGraphy/prism-download-manager (MIT), commit `b6cece3` (v1.3.4)
+- **Port repo**: https://github.com/abapqlcm/prism-android (public), branch `android-port`
+- **License**: MIT, upstream attribution preserved in README.md and this file.
+- **Rule**: no features are ported in step 1; main branch stays untouched; builds run on GitHub Actions only.
+- **Upstream audit reference**: `audit-report.md` (session-local, untracked) v1.3.4 technical audit.
+
+---
+
+## Step log
+
+### Step 0 — Dedicated repo (done)
+
+- Repo `abapqlcm/prism-android` created via GitHub API (public, MIT, no fork relationship —
+  full upstream tree committed as base so Android build changes can diverge freely).
+- Branch `android-port` created; `main` is a pristine copy of upstream `b6cece3` (plus README attribution note).
+- Upstream CI workflows kept as-is: they are push-gated to `main` / tags / manual dispatch,
+  so they do not run on `android-port` pushes. Android CI is a new dedicated workflow.
+
+### Step 1 — Android obstacle map (done)
+
+Derived from `audit-report.md` + targeted structure checks (no line-by-line re-audit).
+
+#### A. Desktop-only parts to remove or cfg-gate on Android
+
+| # | Obstacle | Files / crates | Android action |
+|---|---|---|---|
+| A1 | Browser extension + native messaging host (IPC bridge, browser registration) | `extension/` (MV3 code); `crates/prism-native-host/`; `app/src-tauri/tauri.conf.json` `bundle.externalBin` = `binaries/prism-native-host` | Drop from Android build; link sharing happens via Android SHARE intent (see B3) |
+| A2 | External binaries `yt-dlp` / `ffmpeg` / `ffprobe` / `deno` (download & manage per-OS binaries) | `crates/prism-video/src/tools.rs`, `process.rs`, `ffmpeg.rs`; video crate depends on running these binaries | cfg-gate whole video module; later optional ffmpeg via Android MediaCodec/NDK |
+| A3 | System tray + tiny popup windows + multi-window management | `app/src-tauri/src/tray.rs`, `windows.rs`, `packaged.rs`; tauri feature `tray-icon` in `app/src-tauri/Cargo.toml` | Disable on Android (no tray concept; single-activity UI) |
+| A4 | Shutdown / sleep system after downloads; scheduler sleep catch-up | `crates/prism-core/src/manager/queues.rs` (shutdown path), `app/src-tauri/src/main.rs` power hooks | cfg-gate; Android equivalent = keep CPU awake via wakelock in foreground service only |
+| A5 | Clipboard monitor (arboard) | `crates/prism-core/src/clipboard.rs` (`arboard` dep in `crates/prism-core/Cargo.toml` and `app/src-tauri/Cargo.toml`) | cfg-gate (Android clipboard needs focused-window access; later optional manual capture) |
+| A6 | Auto-update (signed updater) | `tauri-plugin-updater` in `app/src-tauri/Cargo.toml`, `app/src-tauri/src/updates.rs`, `tauri.conf.json` bundle.updater | Remove on Android; updates via APK release channel |
+| A7 | Desktop single-instance + autostart + global shortcuts + window-state plugins | `tauri-plugin-single-instance`, `-autostart`, `-global-shortcut`, `-window-state` in `app/src-tauri/Cargo.toml` | Remove/target-gate; single-instance semantics differ on Android |
+| A8 | Windows drag&drop from network shares (vendored patch) | `vendor/drag`, `[patch.crates-io]` in root `Cargo.toml`, `drag` dep in `app/src-tauri/Cargo.toml` (windows/macos only) | Untouched on Android (already windows/macos-gated) |
+| A9 | Windows Defender scan / antivirus launch, Mark-of-the-Web, MSIX packaging, AppImage/deb/rpm/nsis bundling | `crates/prism-core/src/antivirus.rs`, `zone.rs`, `packaging/`, `app/src-tauri/src/packaged.rs` | cfg-gate out; Android scan model = Play/OS level |
+| A10 | MCP server + CLI for AI agents (loopback IPC server) | `crates/prism-native-host/src/mcp.rs`, `crates/prism-core/src/ipc.rs` | Off by default; re-evaluate later (Android loopback rules differ) |
+| A11 | Desktop window chrome: custom titlebar, vibrancy/transparent windows, drag regions, custom window sizes | `app/src-tauri/src/main.rs` window setup, `window-vibrancy` dep, `decorations:false`+transparent in `tauri.conf.json`; UI `MenuHost` context-menu layer | Android uses fullscreen activity; UI adapt step (later session) |
+| A12 | Site (prismdl.site) demo + marketing assets in repo | `site/`, `marketing/` | Not shipped in APK; heavy in git (67M marketing, 12M site) — kept in repo for now, excluded from build |
+
+#### B. Android-specific needs to add (later sessions)
+
+| # | Need | Notes / candidate approach |
+|---|---|---|
+| B1 | Foreground service for background downloads | Android requires a foreground service (dataSync type) with persistent notification for long downloads; wakelock (PARTIAL_WAKE_LOCK) while downloading; handle Doze mode |
+| B2 | Scoped storage & save path | Use SAF / MediaStore Downloads for shared storage; app-private dir for `.prismpart` temp files; no MANAGE_EXTERNAL_STORAGE if possible |
+| B3 | Share-in intent instead of browser extension | Register `ACTION_SEND` (text/plain http/https) intent filter -> receive URL into Prism from any browser/app; this replaces the whole extension+native-host layer |
+| B4 | Permissions | `INTERNET`, `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` (resume queue after reboot, optional); `WAKE_LOCK`; storage via SAF (no direct storage permission) |
+| B5 | Notification progress | Progress from `prism-core` 250ms ticker -> notification channel updates (throttled) |
+| B6 | Touch-adapted UI | React UI: remove hover/right-click menu assumptions, use bottom sheets; RTL support already present (17 langs incl. fa) |
+| B7 | Torrent engine | `prism-torrent` (librqbit) should work on Android (pure Rust + tokio) but needs battery/policy testing; keep for later |
+| B8 | Media download (video) replacement | yt-dlp unavailable; later: keep HLS/DASH engine (`prism-engine` media modules are pure Rust) and skip yt-dlp-dependent flows |
+
+#### C. Port-relevant technical facts (from structure inspection)
+
+- `app/src-tauri` crate (`prism-app`) has only `src/main.rs` (1077 lines), no `lib.rs`:
+  Tauri 2 mobile requires a lib crate-type (`cdylib`, `staticlib`, `rlib`) with a
+  mobile entry point (`tauri::mobile_entry_point`). This must be added for Android
+  (desktop `main.rs` stays untouched / target-gated).
+- Workspace members include all desktop crates; for the first CI build the Android build
+  compiles the full dependency tree of `prism-app` (prism-core, prism-video, prism-torrent,
+  prism-native-host, reqwest/rustls, rusqlite, axum, librqbit) — no code changes, risk is
+  aarch64-linux-android compile failures of some deps (to be discovered by CI, not guessed).
+- `.gitignore` already excludes `/app/src-tauri/gen` and `/app/src-tauri/binaries`.
+- Tauri config: identifier `dev.prism.manager`, version 1.3.4, updater + tray features active (desktop).
+
+---
+
+## Current status (updated after each step)
+
+| Item | Status |
+|---|---|
+| Repo created | ✅ `abapqlcm/prism-android` (public) |
+| Branch | ✅ `android-port` |
+| Obstacle map | ✅ (A1–A12, B1–B8 above) |
+| Tauri Android skeleton | ✅ minimal lib.rs + gen config committed |
+| Android CI workflow | ✅ `.github/workflows/android-ci.yml` |
+| First CI build (debug APK, aarch64) | ⏳ pending first run |
+
+## Next step (for the next session)
+
+1. Watch the first run of `android-ci.yml`; if red, report the FIRST real compile error
+   (full log stays in Actions) and fix the chain error-by-error in this session or the next.
+2. Then: cfg-gate plan per obstacle (A1–A12) — start with `prism-app` desktop shell being
+   fully bypassed on Android (mobile entry minimal shell).
+3. Keep every feature port incremental: one capability per session, update this file each time.

@@ -2,6 +2,11 @@
   <img src="assets/brand/png/app-icon-256.png" width="120" alt="Prism">
 </p>
 
+> **Android port fork:** this repository is the Android port of
+> [Prism Download Manager](https://github.com/FortoGraphy/prism-download-manager)
+> (MIT License, © Jan Sechovec and Prism contributors). The desktop upstream
+> stays authoritative; port status and roadmap live in [`ANDROID_PORT.md`](ANDROID_PORT.md).
+
 <h1 align="center">Prism</h1>
 
 <p align="center">
