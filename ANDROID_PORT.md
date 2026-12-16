@@ -93,7 +93,23 @@ Derived from `audit-report.md` + targeted structure checks (no line-by-line re-a
 
 - Run 1 (e4d8ad2, workflow_dispatch): **failed fast** — Gradle `BuildTask` invoked the
   non-existent global `cargo tauri`; fixed by switching to `npx @tauri-apps/cli` (20cdbea).
-- Run 2 (20cdbea, push): in progress — first full Rust aarch64 compile of the workspace.
+- Run 2 (20cdbea, push) and Run 3 (1ff8017, docs push): **RED — both at the same step**,
+  before any Rust/Gradle compile. First real error:
+
+  - **Failing step**: `Set up Android SDK` (`android-actions/setup-android@v3`)
+  - **First error line**: `Warning: Failed to find package 'tools'`
+  - **Consequence**: `Error: The process '/usr/local/lib/android/sdk/cmdline-tools/16.0/bin/sdkmanager' failed with exit code 1`
+  - **Short summary**: setup-android v3 drives the runner's sdkmanager (cmdline-tools 16.0)
+    with a request for the legacy `tools` package, which no longer exists in the package
+    repository; sdkmanager exits 1 and the action fails. Checkout/Rust/JDK/cache steps all
+    succeeded; nothing downstream (NDK install, npm ci, tauri build) has run yet.
+  - **Working tree is NOT broken by this** — it is pure CI-runner setup. Candidate fix for
+    next session (do not treat as applied): drop or pin `android-actions/setup-android`
+    and install SDK components by calling `sdkmanager` directly (runner image already
+    ships an SDK), or pin a setup-android version that does not request `tools`.
+
+Per session rule, the error chain is NOT being fixed in this session; the next session
+starts at this exact point.
 
 ---
 
@@ -106,12 +122,14 @@ Derived from `audit-report.md` + targeted structure checks (no line-by-line re-a
 | Obstacle map | ✅ (A1–A12, B1–B8 above) |
 | Tauri Android skeleton | ✅ gen/android from official CLI v2.12 template + lib.rs + mipmaps |
 | Android CI workflow | ✅ `.github/workflows/android-ci.yml` |
-| First CI build (debug APK, aarch64) | ⏳ run 2 in progress (run 1 failed: global cargo tauri missing → fixed with npx @tauri-apps/cli) |
+| First CI build (debug APK, aarch64) | 🔴 RED — fails in `Set up Android SDK` (setup-android v3: sdkmanager "Failed to find package 'tools'", exit 1). Rust/Gradle never started. Fix deferred to next session by rule |
 
 ## Next step (for the next session)
 
-1. Watch the first run of `android-ci.yml`; if red, report the FIRST real compile error
-   (full log stays in Actions) and fix the chain error-by-error in this session or the next.
-2. Then: cfg-gate plan per obstacle (A1–A12) — start with `prism-app` desktop shell being
+1. Fix the `Set up Android SDK` step in `.github/workflows/android-ci.yml` (see Step 2:
+   replace/pin `android-actions/setup-android@v3`, call `sdkmanager` directly for
+   `ndk;27.0.12077973`, `platforms;android-37`, `build-tools;37.0.0`), then re-run.
+2. First green run then reveals the real Rust aarch64 compile chain; fix error-by-error.
+3. Then: cfg-gate plan per obstacle (A1–A12) — start with `prism-app` desktop shell being
    fully bypassed on Android (mobile entry minimal shell).
-3. Keep every feature port incremental: one capability per session, update this file each time.
+4. Keep every feature port incremental: one capability per session, update this file each time.
