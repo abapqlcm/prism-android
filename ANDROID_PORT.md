@@ -68,6 +68,33 @@ Derived from `audit-report.md` + targeted structure checks (no line-by-line re-a
 - `.gitignore` already excludes `/app/src-tauri/gen` and `/app/src-tauri/binaries`.
 - Tauri config: identifier `dev.prism.manager`, version 1.3.4, updater + tray features active (desktop).
 
+#### How the skeleton was built (important for future sessions)
+
+- `app/src-tauri/gen/android/` was generated from the **official Tauri CLI v2.12 template**
+  (`tauri-apps/tauri` @ tag `tauri-cli-v2.12.0`, files fetched verbatim, then template
+  placeholders filled with values taken from the CLI 2.12.0 source, not guessed):
+  - identifier `dev.prism.manager`, app name `Prism`, theme `Theme.prism`, minSdk 24,
+    AGP 9.3.1 / Kotlin 2.2.10 / Gradle wrapper 9.6.1, compileSdk/targetSdk 37.
+  - Single-ABI skeleton: `abi-list = arm64-v8a`, `arch-list = arm64`, `target-list = aarch64`
+    (add more ABIs in `RustPlugin.kt` defaults + `app/build.gradle.kts` when needed).
+  - `rootDirRel = "../../../.."` (gen/android/app -> repo root, where the Cargo workspace lives).
+  - Gradle Rust plugin invokes **`npx @tauri-apps/cli android android-studio-script`**
+    (npm-local CLI, pinned 2.12 in `app/package.json`) — do NOT use a global `cargo tauri`.
+- Launcher mipmaps (48–192px) were generated from `app/src-tauri/icons/icon.png` (512px)
+  with Pillow; ${applicationId}-based theme/manifest wiring untouched from the template.
+- Rust mobile entry: minimal `app/src-tauri/src/lib.rs` (`#[tauri::mobile_entry_point]`,
+  spawns a bare `tauri::Builder` on Android; desktop `main.rs` untouched).
+- CI: `.github/workflows/android-ci.yml` — ubuntu runner, JDK 21 (temurin), Android SDK +
+  NDK 27.0.12077973 + platform 37, Rust stable + `aarch64-linux-android` target,
+  `npm ci`, `npx tauri android build --target aarch64 --debug`, APK uploaded as artifact
+  `prism-android-debug-aarch64`. Triggers: push to `android-port` + manual dispatch.
+
+### Step 2 — First CI build (in progress)
+
+- Run 1 (e4d8ad2, workflow_dispatch): **failed fast** — Gradle `BuildTask` invoked the
+  non-existent global `cargo tauri`; fixed by switching to `npx @tauri-apps/cli` (20cdbea).
+- Run 2 (20cdbea, push): in progress — first full Rust aarch64 compile of the workspace.
+
 ---
 
 ## Current status (updated after each step)
@@ -77,9 +104,9 @@ Derived from `audit-report.md` + targeted structure checks (no line-by-line re-a
 | Repo created | ✅ `abapqlcm/prism-android` (public) |
 | Branch | ✅ `android-port` |
 | Obstacle map | ✅ (A1–A12, B1–B8 above) |
-| Tauri Android skeleton | ✅ minimal lib.rs + gen config committed |
+| Tauri Android skeleton | ✅ gen/android from official CLI v2.12 template + lib.rs + mipmaps |
 | Android CI workflow | ✅ `.github/workflows/android-ci.yml` |
-| First CI build (debug APK, aarch64) | ⏳ pending first run |
+| First CI build (debug APK, aarch64) | ⏳ run 2 in progress (run 1 failed: global cargo tauri missing → fixed with npx @tauri-apps/cli) |
 
 ## Next step (for the next session)
 
