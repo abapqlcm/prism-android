@@ -833,8 +833,8 @@ impl Core {
                 if let Some(job) = job {
                     job.cancel(delete_files);
                 }
+                #[cfg(not(target_os = "android"))]
                 if item.kind == ItemKind::Torrent
-                    #[cfg(not(target_os = "android"))]
                     && let (Some(t), Some(hash)) = (self.0.torrent.get(), jobs::torrent_hash(&item))
                 {
                     let _ = t.remove(&hash, delete_files).await;
