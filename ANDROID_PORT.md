@@ -91,10 +91,8 @@ Derived from `audit-report.md` + targeted structure checks (no line-by-line re-a
 
 ### Step 2 — First CI build (in progress)
 
-- Run 1 (e4d8ad2, workflow_dispatch): **failed fast** — Gradle `BuildTask` invoked the
-  non-existent global `cargo tauri`; fixed by switching to `npx @tauri-apps/cli` (20cdbea).
-- Run 2 (20cdbea, push) and Run 3 (1ff8017, docs push): **RED — both at the same step**,
-  before any Rust/Gradle compile. First real error:
+- All 4 runs (e4d8ad2, 20cdbea, 1ff8017, 60e4942) are **RED at the identical step**,
+  before any Rust/Gradle compile happens. First real error (verified in every run's log):
 
   - **Failing step**: `Set up Android SDK` (`android-actions/setup-android@v3`)
   - **First error line**: `Warning: Failed to find package 'tools'`
@@ -103,6 +101,10 @@ Derived from `audit-report.md` + targeted structure checks (no line-by-line re-a
     with a request for the legacy `tools` package, which no longer exists in the package
     repository; sdkmanager exits 1 and the action fails. Checkout/Rust/JDK/cache steps all
     succeeded; nothing downstream (NDK install, npm ci, tauri build) has run yet.
+  - Note: an earlier note suspected run 1 failed on Gradle `BuildTask` calling a global
+    `cargo tauri`; that was wrong — run 1 failed in the same SDK setup step. The
+    `npx @tauri-apps/cli` fix (20cdbea) remains a valid preventive fix (the runner has no
+    cargo-installed tauri-cli) and stays in the tree.
   - **Working tree is NOT broken by this** — it is pure CI-runner setup. Candidate fix for
     next session (do not treat as applied): drop or pin `android-actions/setup-android`
     and install SDK components by calling `sdkmanager` directly (runner image already
