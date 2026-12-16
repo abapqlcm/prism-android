@@ -146,6 +146,10 @@ Fix cycles so far (all against the first green goal, skeleton compile):
     `include ':app'` the Gradle build had no app module, hence `Task 'assembleUniversalDebug'
     not found`. Template file fetched from CLI v2.12.2 and committed; ALSO pinned AGP 8.7.3 +
     Gradle 8.9 (template AGP 9.3.1 pairing was untested with flavors here).
+11. AGP 8.7.3 has no `optimization { enable }` DSL in the release block (that was AGP 9):
+    replaced with classic `isMinifyEnabled = false` / `isShrinkResources = false`. NOTE for
+    future template refreshes: any file re-fetched from the CLI template must be re-checked
+    against the pinned AGP version.
 
 ### Step 3 — Repository hygiene (done)
 
