@@ -15,7 +15,7 @@ val tauriProperties = Properties().apply {
 }
 
 android {
-    compileSdk = 34
+    compileSdk = 35
     namespace = "dev.prism.manager"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
