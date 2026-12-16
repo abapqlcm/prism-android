@@ -253,6 +253,8 @@ impl Core {
                     ),
                 ));
             }
+            #[cfg(not(target_os = "android"))]
+            {
             if lower.starts_with("magnet:") || is_torrent_link(&url) {
                 let name = torrent_name(&url);
                 let item = self
@@ -285,6 +287,14 @@ impl Core {
                     save_dir: folder.clone(),
                     ..Default::default()
                 });
+            }
+            }
+            #[cfg(target_os = "android")]
+            if lower.starts_with("magnet:") || is_torrent_link(&url) {
+                return Err(fail(
+                    "unsupported",
+                    "torrent downloads are not available on Android yet".to_string(),
+                ));
             }
         }
         if !files.is_empty() {

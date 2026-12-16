@@ -9,7 +9,6 @@ description = "Prism application core: download manager, storage, queues, schedu
 [dependencies]
 prism-engine = { workspace = true }
 prism-video = { workspace = true }
-prism-torrent = { path = "../prism-torrent" }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 futures-util = { workspace = true }
@@ -39,7 +38,10 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 crc32fast = "1.5"
 
-#[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+#[target.'cfg(not(target_os = "android"))'.dependencies]
+# Torrent engine (librqbit) is desktop-only for now (obstacle B7 in ANDROID_PORT.md;
+# its sha1 wrapper pulls OpenSSL on Android).
+prism-torrent = { path = "../prism-torrent" }
 # Clipboard monitor backend; Android has no arboard support (desktop-only feature A5).
 arboard = { version = "3.6", default-features = false }
 

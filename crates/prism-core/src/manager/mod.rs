@@ -117,6 +117,7 @@ pub(crate) struct Inner {
     pub events: broadcast::Sender<CoreEvent>,
     pub engine: prism_engine::Engine,
     pub video: prism_video::VideoService,
+    #[cfg(not(target_os = "android"))]
     pub torrent: tokio::sync::OnceCell<prism_torrent::TorrentEngine>,
     pub queue_limiters: Mutex<HashMap<String, Arc<prism_engine::RateLimiter>>>,
     /// Held while queue admission counts free slots and starts items (see `admit`).
@@ -282,6 +283,7 @@ impl Core {
         {
             let c = core.clone();
             tokio::spawn(async move {
+                #[cfg(not(target_os = "android"))]
                 if let Err(e) = c.torrent_engine().await {
                     tracing::warn!("torrent session failed to start: {e:#}");
                 }
@@ -1195,6 +1197,7 @@ impl Core {
 
     // ----- torrent & clipboard ------------------------------------------------------------------
 
+    #[cfg(not(target_os = "android"))]
     pub(crate) async fn torrent_engine(&self) -> Result<&prism_torrent::TorrentEngine> {
         let data_dir = self.0.data_dir.clone();
         let settings = self.settings();

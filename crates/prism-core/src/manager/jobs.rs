@@ -40,6 +40,7 @@ pub struct ItemDetails {
 /// once (#176).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg(not(target_os = "android"))]
 pub struct TorrentDetails {
     /// None until the torrent's metadata is in and its data on disk checked.
     pub pieces: Option<prism_torrent::TorrentPieces>,
@@ -88,9 +89,9 @@ pub(crate) enum JobResult {
 pub(crate) enum Job {
     Engine(Arc<EngineJob>),
     Video(Arc<VideoJob>),
+    #[cfg(not(target_os = "android"))]
     Torrent(Arc<TorrentJob>),
 }
-
 pub(crate) struct EngineJob {
     handle: DownloadHandle,
     /// Status detail shown in the list ("Retrying in 4 s", "Server allows 4 connections").
@@ -129,6 +130,7 @@ impl Job {
                 }
             }
             Job::Video(j) => j.progress(item),
+            #[cfg(not(target_os = "android"))]
             Job::Torrent(j) => j.progress(item),
         }
     }
@@ -143,12 +145,15 @@ impl Job {
                 .map(segment_info)
                 .collect(),
             Job::Video(j) => j.segments(),
+            #[cfg(not(target_os = "android"))]
             Job::Torrent(_) => Vec::new(),
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     pub fn torrent_details(&self, core: &Core) -> Option<TorrentDetails> {
         match self {
+            #[cfg(not(target_os = "android"))]
             Job::Torrent(j) => j.details(core),
             _ => None,
         }
@@ -158,6 +163,7 @@ impl Job {
         match self {
             Job::Engine(j) => j.handle.request_pause(),
             Job::Video(j) => j.stop(StopKind::Pause),
+            #[cfg(not(target_os = "android"))]
             Job::Torrent(j) => j.stop(StopKind::Pause),
         }
     }
@@ -170,6 +176,7 @@ impl Job {
             } else {
                 StopKind::Cancel
             }),
+            #[cfg(not(target_os = "android"))]
             Job::Torrent(j) => j.stop(StopKind::Cancel),
         }
     }
@@ -182,6 +189,7 @@ impl Job {
                     h.set_speed_limit(bps);
                 }
             }
+            #[cfg(not(target_os = "android"))]
             Job::Torrent(_) => {}
         }
     }
@@ -194,6 +202,7 @@ impl Job {
                     h.set_connections(n);
                 }
             }
+            #[cfg(not(target_os = "android"))]
             Job::Torrent(_) => {}
         }
     }
@@ -218,6 +227,7 @@ impl Job {
                 .await
                 .and_then(|s| serde_json::to_value(s).ok()),
             Job::Video(j) => j.checkpoint().await,
+            #[cfg(not(target_os = "android"))]
             Job::Torrent(_) => None,
         }
     }
@@ -308,6 +318,7 @@ pub(crate) fn proxy_for(s: &Settings, url: &Url) -> ProxyConfig {
 
 /// The proxy for the torrent session's connections to peers (#363): a SOCKS5 proxy when
 /// Settings › Proxy says so, as the `socks5://` URL librqbit takes.
+#[cfg(not(target_os = "android"))]
 pub(crate) fn torrent_proxy_url(s: &Settings) -> Option<String> {
     if !s.proxy.torrents || !matches!(proxy_config(s), ProxyConfig::Socks5 { .. }) {
         return None;
@@ -499,6 +510,7 @@ pub(crate) fn set_request_auth(item: &mut DownloadItem, username: String, passwo
 }
 
 /// Where a torrent item's torrent comes from: the magnet or `.torrent` it was added with.
+#[cfg(not(target_os = "android"))]
 pub(crate) fn torrent_source(item: &DownloadItem) -> Result<prism_torrent::TorrentSource> {
     let spec = item.request.as_ref();
     match spec.and_then(|s| s.get("source")).filter(|s| !s.is_null()) {
@@ -519,12 +531,18 @@ fn only_files(spec: &serde_json::Value) -> Option<Vec<usize>> {
         .and_then(|v| serde_json::from_value(v).ok())
 }
 
+#[cfg(not(target_os = "android"))]
 pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
     item.request
         .as_ref()?
         .get("infoHash")?
         .as_str()
         .map(String::from)
+
+#[cfg(target_os = "android")]
+pub(crate) fn torrent_hash(_item: &DownloadItem) -> Option<String> {
+    None
+}
 }
 
 pub(crate) fn video_temp_dir(item: &DownloadItem) -> PathBuf {
@@ -651,7 +669,10 @@ pub(crate) fn spawn(core: &Core, item: &DownloadItem) -> Result<Job> {
         ItemKind::Http | ItemKind::Ftp => spawn_engine(core, item, false),
         ItemKind::Hls | ItemKind::Dash => spawn_engine(core, item, true),
         ItemKind::Video => Ok(VideoJob::spawn(core, item)),
+        #[cfg(not(target_os = "android"))]
         ItemKind::Torrent => Ok(TorrentJob::spawn(core, item)),
+        #[cfg(target_os = "android")]
+        ItemKind::Torrent => Err(anyhow!("torrent downloads are not available on Android yet")),
     }
 }
 
@@ -1609,6 +1630,7 @@ fn pick_choice(choices: &[Choice], stored: Option<&Choice>, settings: &Settings)
 
 // ----- torrent ------------------------------------------------------------------------------
 
+#[cfg(not(target_os = "android"))]
 pub(crate) struct TorrentJob {
     hash: Mutex<Option<String>>,
     stop: CancellationToken,
@@ -1618,12 +1640,14 @@ pub(crate) struct TorrentJob {
 
 /// Bytes each peer had sent at the last measurement, and the speeds it gave.
 #[derive(Default)]
+#[cfg(not(target_os = "android"))]
 struct PeerRates {
     at: Option<Instant>,
     bytes: HashMap<String, u64>,
     speed: HashMap<String, u64>,
 }
 
+#[cfg(not(target_os = "android"))]
 impl PeerRates {
     /// Measures again when the last measurement is old enough to give a steady speed (the
     /// details are read by several views), then returns each peer's speed.
@@ -1652,6 +1676,7 @@ impl PeerRates {
         self.at = Some(now);
     }
 }
+#[cfg(not(target_os = "android"))]
 
 impl TorrentJob {
     fn spawn(core: &Core, item: &DownloadItem) -> Job {
@@ -1680,6 +1705,7 @@ impl TorrentJob {
                 result,
             });
         });
+        #[cfg(not(target_os = "android"))]
         Job::Torrent(job)
     }
 
@@ -2297,6 +2323,7 @@ mod tests {
 
     /// #363: the torrent session uses a SOCKS5 proxy only when asked, as `socks5://`.
     #[test]
+    #[cfg(not(target_os = "android"))]
     fn torrent_proxy_only_socks5_and_only_when_asked() {
         let mut s = Settings::default();
         s.proxy.mode = ProxyMode::Socks5;
@@ -2368,6 +2395,7 @@ mod tests {
             ProxyConfig::System
         );
     }
+    #[cfg(not(target_os = "android"))]
 
     #[test]
     fn peer_speeds_come_from_two_measurements() {
@@ -2395,5 +2423,12 @@ mod tests {
             &[peer("a:1", 5000), peer("b:2", 1700)],
         );
         assert_eq!((r.speed["a:1"], r.speed["b:2"]), (0, 1000));
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Job {
+    pub fn torrent_details(&self, _core: &Core) -> Option<TorrentDetails> {
+        None
     }
 }

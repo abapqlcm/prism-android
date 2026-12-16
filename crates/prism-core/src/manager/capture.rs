@@ -355,6 +355,7 @@ impl Core {
         });
         // A torrent link added without its torrent (a batch, quiet copied links): the torrent
         // engine reads it from the link itself (#20).
+        #[cfg(not(target_os = "android"))]
         if kind == ItemKind::Torrent
             && is_torrent_link(&n.url)
             && let Some(obj) = request.as_mut().and_then(|r| r.as_object_mut())
@@ -491,6 +492,7 @@ impl Core {
         // its files are picked, instead of downloading the link as a file (#20).
         if n.kind.is_none() && is_get(&n) && is_torrent_link(&n.url) {
             let url = n.url.clone();
+            #[cfg(not(target_os = "android"))]
             self.open_torrent_link(n, source, None);
             return CaptureInfo {
                 id: new_id(),
@@ -1290,6 +1292,7 @@ impl Core {
     // ----- torrent -----------------------------------------------------------------------------
 
     /// Inspect a magnet / .torrent (resolving metadata) for the file-selection dialog.
+    #[cfg(not(target_os = "android"))]
     pub async fn inspect_torrent(
         &self,
         source: prism_torrent::TorrentSource,
@@ -1299,6 +1302,7 @@ impl Core {
     }
 
     /// An added torrent's files and the indexes of the ones it downloads (#314).
+    #[cfg(not(target_os = "android"))]
     pub async fn torrent_files(
         &self,
         id: &str,
@@ -1324,6 +1328,7 @@ impl Core {
 
     /// Downloads `files` of an added torrent from now on. A finished torrent given more files
     /// starts again for them; the ones it has are checked, not downloaded again.
+    #[cfg(not(target_os = "android"))]
     pub async fn set_torrent_files(&self, id: &str, mut files: Vec<usize>) -> Result<()> {
         files.sort_unstable();
         files.dedup();
@@ -1370,7 +1375,14 @@ impl Core {
         Ok(())
     }
 
+    // Android: torrents are not ported yet (B7 in ANDROID_PORT.md).
+    #[cfg(target_os = "android")]
+    pub async fn set_torrent_files(&self, _id: &str, _files: Vec<usize>) -> Result<()> {
+        Err(anyhow!("torrent downloads are not available on Android yet"))
+    }
+
     #[allow(clippy::too_many_arguments)]
+    #[cfg(not(target_os = "android"))]
     pub fn add_torrent(
         &self,
         source: prism_torrent::TorrentSource,
@@ -1407,6 +1419,7 @@ impl Core {
     /// with the Download File dialog off added right away. A `.torrent` file is fetched here,
     /// with the browser's cookies and referer, which the torrent engine wouldn't send; a link
     /// that doesn't give a torrent (a web page, an error) is downloaded as a plain file instead.
+    #[cfg(not(target_os = "android"))]
     fn open_torrent_link(&self, n: NewItem, source: CaptureSource, mode: Option<StartMode>) {
         let _rt = crate::rt::enter();
         let core = self.clone();
@@ -1704,6 +1717,7 @@ impl Core {
                         StartMode::Later
                     };
                     let mode = (!settings.general.show_capture_dialog).then_some(start);
+                    #[cfg(not(target_os = "android"))]
                     self.open_torrent_link(n, CaptureSource::Browser, mode);
                     return serde_json::json!({"ok": true, "accepted": true});
                 }
@@ -3427,3 +3441,18 @@ mod file_name_tests {
         core.shutdown().await;
     }
 }
+
+    // Android: torrents are not ported yet (B7 in ANDROID_PORT.md); the commands
+    // stay callable so the UI has no dead buttons, they just report unavailable.
+    #[cfg(target_os = "android")]
+    pub async fn inspect_torrent(
+        &self,
+        _source: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        Err(anyhow!("torrent downloads are not available on Android yet"))
+    }
+
+    #[cfg(target_os = "android")]
+    pub async fn torrent_files(&self, _id: &str) -> Result<(serde_json::Value, Vec<usize>)> {
+        Err(anyhow!("torrent downloads are not available on Android yet"))
+    }
