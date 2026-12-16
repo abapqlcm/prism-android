@@ -1,38 +1,39 @@
-name: Bug report
-description: Something doesn't work as expected
-labels: [bug]
+name: Port bug report
+description: Something doesn't work on the Android build
+labels: [bug, android]
 body:
   - type: markdown
     attributes:
-      value: Thanks for taking the time! Please check the [troubleshooting guide](https://github.com/FortoGraphy/prism-download-manager/blob/main/docs/guide/browser-extension.md#troubleshooting) first.
+      value: Thanks for testing the Android port! Check [ANDROID_PORT.md](https://github.com/abapqlcm/prism-android/blob/android-port/ANDROID_PORT.md) first — known limitations are listed there and features port one step at a time.
   - type: textarea
     id: what
     attributes:
       label: What happened?
-      description: Steps to reproduce, what you expected, what you saw instead. Screenshots help a lot.
+      description: Steps to reproduce, what you expected, what you saw instead. Screenshots or a screen recording help a lot.
     validations:
       required: true
   - type: input
-    id: version
+    id: build
     attributes:
-      label: Prism version
-      placeholder: "1.0.0 (Settings → About)"
+      label: Build / APK
+      placeholder: "android-port commit 6618914, artifact prism-android-debug-aarch64"
     validations:
       required: true
   - type: dropdown
-    id: os
+    id: device
     attributes:
-      label: Operating system
-      options: [Windows 11, Windows 10, macOS (Apple Silicon), macOS (Intel), Ubuntu / Debian, Fedora / RHEL, Arch / other Linux]
+      label: Device & Android version
+      options: ["Physical device — Android 15+", "Physical device — Android 12–14", "Physical device — Android 11 or older", "Emulator"]
     validations:
       required: true
   - type: dropdown
-    id: browser
+    id: abi
     attributes:
-      label: Browser (if the extension is involved)
-      options: [Not browser related, Chrome, Edge, Brave, Opera, Vivaldi, Chromium, Firefox, Other]
+      label: Device ABI
+      options: [arm64-v8a, "other / not sure"]
+      description: The CI currently builds arm64-v8a only.
   - type: textarea
-    id: diagnostics
+    id: logs
     attributes:
-      label: Diagnostics (optional)
-      description: Settings → Advanced → Export diagnostics creates a zip with logs (no passwords, no file contents). Attach it here if you can.
+      label: Logs (optional)
+      description: "adb logcat output around the problem: adb logcat -d | grep -iE 'prism|tauri|chromium'"

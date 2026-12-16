@@ -18,11 +18,7 @@
   "bundle": {
     "active": false,
     "externalBin": [],
-    "resources": {
-      "../../extension/build/chromium/": null,
-      "../../extension/build/firefox/": null,
-      "../../packaging/linux/README-extension.txt": null
-    },
+    "resources": null,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

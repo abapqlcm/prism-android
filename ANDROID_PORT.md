@@ -179,6 +179,84 @@ Fix cycles so far (all against the first green goal, skeleton compile):
   desktop features, how to build via Actions and fetch the APK artifact, and
   attribution/license (fork of FortoGraphy/prism-download-manager, MIT, LICENSE kept).
 
+### Step 4 — Repository cleanup: desktop-only content removed from `android-port` (done)
+
+Every removal was preceded by a reference check against the Android build
+(`tauri.android.conf.json`, `vite.android.config.ts`, all crate `Cargo.toml`s,
+`include_bytes!`/`include_str!` uses, `.github/workflows/android-ci.yml`, the
+Gradle project). Nothing the Android build consumes referenced a removed path.
+
+#### Removed (desktop-only)
+
+| Path | Why safe / what it was |
+|---|---|
+| `extension/` | Browser extension (MV3); Android uses share-target intents (B3). `tauri.android.conf.json` already nulls the resource keys (now the keys are gone with the paths) |
+| `site/` | Website (prismdl.site), GitHub Pages demo |
+| `marketing/` | Marketing assets (67 MB) |
+| `packaging/` | NSIS/MSI/deb/rpm/AppImage packaging scripts (A9); referenced only by desktop `tauri.conf.json` |
+| `.well-known/` | Upstream funding manifest |
+| `design/` | Desktop UI mockups (root-level; distinct from `app/src/design`, which the UI imports and which stays) |
+| `docs/` | Desktop guides (BUILD_MACOS, browser-extension guide…), screenshots, media |
+| `assets/` | Brand assets used by site/marketing (not by the app) |
+| `scripts/` | Desktop release tooling (build-linux, make-portable, release-body, sidecar builder…) |
+| `fuzz/` | Self-contained nightly-only fuzz workspace for the desktop video crate |
+| `ARCHITECTURE.md`, `BUILD.md`, `CONTRIBUTING.md`, `SECURITY.md` | Rewritten for Android (same filenames); upstream desktop versions remain authoritative upstream |
+| `.github/FUNDING.yml`, `.github/ISSUE_TEMPLATE/` (bug report, feature request, config), `.github/pull_request_template.md` | Upstream desktop templates; bug report + PR template + config rewritten for the port, feature_request.yml kept generic |
+| `app/src-tauri/gen/android/app/src/main/MainActivity.kt` | Stray template file; the real one lives under `java/dev/prism/manager/` (fix cycle 3) |
+| `.github/workflows/` desktop CI (already removed in step 3) | Only `android-ci.yml` remains |
+
+#### Kept on purpose
+
+* `LICENSE`, `THIRD_PARTY.md`, README attribution — required (MIT upstream attribution).
+* `crates/prism-native-host/` — gated, not deleted: it is a `cfg(not(target_os = "android"))`
+  dependency of the desktop shell only; it is **no longer an explicit workspace member**
+  (root `Cargo.toml`). `Cargo.lock` is untouched (ureq/static_vcruntime entries are still
+  reachable from desktop targets of the same conditional dep and from tauri-build).
+* `vendor/drag` + `[patch.crates-io]` — required by the root workspace manifest (A8).
+* `app/src`, `app/src-tauri/src/desktop/` — compiled only on desktop targets; kept so the
+  port can diff against upstream and rebuild desktop if ever needed.
+* `crates/prism-testserver`, `crates/prism-video`, `crates/prism-torrent` — workspace
+  members / conditional deps of kept code (video/torrent gated per A2/B7).
+* The `null` resource keys of `tauri.android.conf.json` were replaced by
+  `"resources": null` once the referenced paths ceased to exist (same RFC 7396 semantics,
+  no dangling paths).
+
+#### Final repository structure (`android-port`)
+
+```text
+├── ANDROID_PORT.md            # port log (this file)
+├── ARCHITECTURE.md            # Android port architecture map (rewritten)
+├── BUILD.md                   # CI/local Android build guide (rewritten)
+├── CONTRIBUTING.md            # port contribution guide (rewritten)
+├── README.md                  # Android port intro + attribution
+├── SECURITY.md                # port security policy (rewritten)
+├── LICENSE, THIRD_PARTY.md    # upstream MIT + notices (untouched)
+├── Cargo.toml / Cargo.lock    # workspace (native-host member line dropped)
+├── .gitattributes, .gitignore # port-cleaned
+├── .github/workflows/android-ci.yml   # the only workflow
+├── .github/ISSUE_TEMPLATE/{config,bug_report,feature_request}.yml
+├── .github/pull_request_template.md
+├── app/                       # React UI + Tauri shell
+│   ├── index.html, package.json, vite.config.ts, vite.android.config.ts
+│   ├── public/sounds/         # used by desktop sound.rs include_bytes (kept)
+│   ├── src/                   # UI source (design/… kept)
+│   └── src-tauri/             # tauri.conf.json, tauri.android.conf.json,
+│       │                      # src/lib.rs (mobile), src/main.rs + src/desktop/ (desktop targets)
+│       ├── icons/, binaries/ (gitignored)
+│       └── gen/android/       # Gradle project (AGP 8.7.3 / Gradle 8.9 / SDK 35)
+├── crates/
+│   ├── prism-engine/          # download engine
+│   ├── prism-core/            # app core (torrent+clipboard deps cfg(not(android)))
+│   ├── prism-testserver/      # test HTTP server
+│   ├── prism-video/           # desktop binary glue (A2, inert on Android)
+│   ├── prism-torrent/         # gated out of Android (B7)
+│   └── prism-native-host/     # gated, not a workspace member (A1)
+└── vendor/drag/               # patched crate for [patch.crates-io] (A8)
+```
+
+Session-local (`.local*`, `.port-tools/`, `.npm-cache/`, `audit-report.md`) stay
+untracked, per session rules.
+
 ---
 
 ## Current status (updated after each step)
@@ -194,12 +272,15 @@ Fix cycles so far (all against the first green goal, skeleton compile):
 | Desktop workflows & dependabot | ✅ removed from `android-port`; PR #1 (Dependabot) closed unmerged |
 | README | ✅ rewritten for Android (attribution + license preserved) |
 | APK artifact verified | ✅ `app-universal-debug.apk` (~199 MB debug, contains only `lib/arm64-v8a/libprism_app.so` — arm64) |
+| Repo cleanup (desktop-only content) | ✅ Step 4 — desktop trees removed, root docs rewritten for Android, structure recorded above; CI re-verified green after the push |
 
 ## Next step (for the next session)
 
 1. ✅ DONE — CI is green and the debug APK artifact is produced (aarch64).
-2. Next capability session: wire the real UI/app (B6) — replace the placeholder page with
+2. ✅ DONE — Repository cleanup: desktop-only content removed from `android-port` (Step 4);
+   desktop docs rewritten; final structure recorded above.
+3. Next capability session: wire the real UI/app (B6) — replace the placeholder page with
    the actual Prism frontend and hook `prism-core` commands (one feature at a time).
-3. Keep following the cfg-gate plan per obstacle (A1–A12) as features are wired
+4. Keep following the cfg-gate plan per obstacle (A1–A12) as features are wired
    fully bypassed on Android (mobile entry minimal shell).
-4. Keep every feature port incremental: one capability per session, update this file each time.
+5. Keep every feature port incremental: one capability per session, update this file each time.

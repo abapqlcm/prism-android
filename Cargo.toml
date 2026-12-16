@@ -3,7 +3,6 @@ resolver = "3"
 members = [
   "crates/prism-engine",
   "crates/prism-core",
-  "crates/prism-native-host",
   "crates/prism-testserver",
   "crates/prism-video",
   "crates/prism-torrent",

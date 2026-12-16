@@ -1,57 +1,48 @@
-# Contributing to Prism
+# Contributing to Prism Android
 
-Thanks for helping make Prism better! Bug reports, ideas, translations, docs and code are all
-welcome.
+This repository is the Android port of
+[Prism Download Manager](https://github.com/FortoGraphy/prism-download-manager). Port work
+is coordinated through [ANDROID_PORT.md](ANDROID_PORT.md) — read it before changing
+anything: it holds the obstacle map (A1–A12, B1–B8), the session rules and the step log.
+Upstream stays authoritative for the desktop app.
 
-## Ways to help
+## How port work happens
 
-* ⭐ Star the repo and tell people about it — it genuinely helps.
-* 🐞 [Report bugs](https://github.com/FortoGraphy/prism-download-manager/issues/new/choose) —
-  Settings → Advanced → **Export diagnostics** gives us logs without anything private.
-* 💡 Suggest features in [Discussions](https://github.com/FortoGraphy/prism-download-manager/discussions).
-* 🧑‍💻 Send a pull request (see below).
+* One capability per step, on the `android-port` branch; `main` is a pristine copy of the
+  upstream base commit.
+* Every step updates the step log in ANDROID_PORT.md (what was done, what broke, the fix).
+* Builds run on GitHub Actions only ([BUILD.md](BUILD.md)); CI must be green before a
+  step counts as done.
+* Desktop-only code is not deleted blindly: keep it `cfg`-gated where the Android build
+  compiles the file, and remove a path only after checking that nothing in the Android
+  build references it.
 
 ## Development setup
 
-Requirements and full build instructions: [BUILD.md](BUILD.md) (Windows, Linux) and
-[docs/BUILD_MACOS.md](docs/BUILD_MACOS.md).
+* No Android SDK/NDK/JDK is required for the port workflow — see [BUILD.md](BUILD.md)
+  for the CI build and the optional local build.
+* Frontend checks: `npm test --prefix app && npm run typecheck --prefix app`.
+* Rust tests (desktop target): `cargo test --workspace --exclude prism-app`.
 
-```bash
-npm ci --prefix app && npm ci --prefix extension
-cd app && npm run tauri:dev       # the app with hot reload
-npm run dev                       # UI only, in a normal browser, with a demo backend
-```
-
-## Project map
+## Where things live
 
 | Path | What lives there |
 |---|---|
 | `crates/prism-engine` | Download engine: segmented HTTP/FTP, HLS/DASH, resume, speed limiter |
-| `crates/prism-core` | App logic: download manager, SQLite, queues, scheduler, grabber, browser IPC |
-| `crates/prism-video` | yt-dlp / ffmpeg / deno management, quality choices, muxing |
-| `crates/prism-torrent` | BitTorrent / magnet support |
-| `crates/prism-native-host` | Native messaging host (browser ↔ app) and browser registration |
+| `crates/prism-core` | App logic: download manager, SQLite, queues, scheduler, grabber |
+| `crates/prism-video` | yt-dlp / ffmpeg / deno management (desktop-only; gated out on Android) |
+| `crates/prism-torrent` | BitTorrent / magnet support (gated out of the Android build for now, B7) |
 | `crates/prism-testserver` | Configurable local HTTP server for tests and benchmarks |
-| `app/` | React UI (`src/`) and the Tauri shell (`src-tauri/`) |
-| `extension/` | Browser extension (Chromium + Firefox builds) |
-| `site/` | The project website (GitHub Pages) |
+| `crates/prism-native-host` | Native messaging host (desktop-only, not a workspace member) |
+| `app/` | React UI (`src/`) and the Tauri shell (`src-tauri/`, incl. `gen/android/`) |
+| `ANDROID_PORT.md` | Port status, obstacle map, step log — the source of truth |
 
-Architecture overview: [ARCHITECTURE.md](ARCHITECTURE.md) · Design system:
-[docs/design-system.md](docs/design-system.md).
+## Pull requests
 
-## Before you open a PR
-
-```bash
-cargo test --workspace --exclude prism-app
-cargo clippy --workspace --all-targets -- -D warnings
-npm test --prefix app && npm run typecheck --prefix app
-npm test --prefix extension && npm run typecheck --prefix extension
-```
-
-* Keep changes focused; one topic per PR.
-* Match the surrounding code style (rustfmt / the existing TS style).
-* UI changes: include before/after screenshots in dark and light themes.
-* Engine changes: add a test against `prism-testserver` (throttling, drops, limits, …).
+* Keep changes focused; one port step per PR.
+* Match the upstream code style (rustfmt / the existing TS style).
+* UI changes: include screenshots from the device or emulator (dark and light themes).
+* Engine changes: add a test against `prism-testserver`.
 
 ## Code of conduct
 

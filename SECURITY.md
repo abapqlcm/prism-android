@@ -1,67 +1,40 @@
 # Security policy
 
-## Supported versions
+Upstream remains authoritative for the desktop app; its security policy lives at
+[FortoGraphy/prism-download-manager → SECURITY.md](https://github.com/FortoGraphy/prism-download-manager/blob/main/SECURITY.md).
 
-Only the latest release gets security fixes. Please check that the issue still happens on it
-before reporting.
+## Scope of this repository
+
+In scope: the Android shell (Tauri 2 mobile entry, `app/src-tauri/src/lib.rs`), the port
+build (Gradle project under `app/src-tauri/gen/android/`, CI workflow), and the ported
+Android capabilities as they land.
+
+Out of scope for this repository: the desktop app, the browser extension and native
+messaging host (desktop-only, removed from the Android build), the upstream website, and
+bugs in third-party tools (`yt-dlp`, `ffmpeg`, `deno`).
 
 ## Reporting a vulnerability
 
-Please report it privately on GitHub:
+Please report desktop issues privately upstream:
 [**Report a vulnerability**](https://github.com/FortoGraphy/prism-download-manager/security/advisories/new).
-Don't open a public issue, discussion or pull request for it.
 
-A useful report includes:
+For Android-port issues, open a private security advisory on this repository
+(Security → Advisories → New draft security advisory) rather than a public issue. Include:
 
-* the Prism version, the operating system, and the browser if the extension is involved;
-* the component: app, download engine, native messaging host, browser extension, updater, or
-  the build and release workflows;
-* steps or a proof of concept to reproduce it;
-* the impact: who is affected, and under which conditions.
+* the APK (debug artifact name and build commit) affected;
+* the component: Android shell, Gradle/CI build, or a ported capability;
+* steps or a proof of concept to reproduce;
+* the impact and the conditions to trigger it.
 
-## What happens next
+## Debug builds
 
-* You get a first answer as soon as possible, usually within two weeks.
-* Once the issue is confirmed, we agree on a fix and keep you posted in the advisory.
-* The advisory is published when the fixed version is out. Reporters are credited, unless they
-  prefer not to be.
+The CI artifact is a **debug** APK (debuggable flag, unstripped Rust symbols). It is for
+testing only — do not use it as a daily driver, and do not sign in or store secrets on a
+device running only debug builds. Signed release builds will replace them in a later
+port step.
 
-## Scope
+## Verify a build
 
-In scope: the desktop app, the download, video and torrent engines, the native messaging host
-and its browser registration, the browser extension, the local connection between them, the
-in-app updater, and the build and release workflows.
-
-Out of scope:
-
-* bugs in yt-dlp, ffmpeg or deno themselves: please report them upstream, and tell us too if
-  the way Prism uses them makes them exploitable;
-* attacks that need an already compromised account or administrator access to the machine;
-* scanner output without a demonstrated impact.
-
-## Verify a download
-
-From 1.2.8 on, every file of a release comes with a build provenance attestation: a record,
-signed through Sigstore, of the repository, workflow and tag that built it. To check a file
-with the [GitHub CLI](https://cli.github.com/), replacing the file name and the version:
-
-```sh
-gh attestation verify Prism_1.2.8_amd64.AppImage -R FortoGraphy/prism-download-manager \
-  --signer-workflow FortoGraphy/prism-download-manager/.github/workflows/release.yml \
-  --source-ref refs/tags/v1.2.8
-```
-
-It fails if the file changed after the build, or if anything other than the release workflow
-of this repository built it from that tag. Without the last two options, it only checks that a
-workflow of this repository built it.
-
-`SHA256SUMS.txt`, in the same release, lists the hash of every file. Checking it catches a
-damaged download, not a replaced one, since it comes from the same place as the files:
-
-```sh
-sha256sum -c --ignore-missing SHA256SUMS.txt
-```
-
-On Windows or macOS, compare the line of your file with `Get-FileHash <file>` (PowerShell) or
-`shasum -a 256 <file>`. Updates installed from inside Prism don't need any of this: the updater
-checks them against Prism's update signing key before installing them.
+Every APK comes from the `Android CI` workflow of this repository on the recorded
+commit. Until release provenance is added, compare the build commit in ANDROID_PORT.md
+with the workflow run that produced the artifact.

@@ -7,19 +7,13 @@
 /app/src-tauri/gen/android/local.properties
 /app/src-tauri/gen/android/.idea
 /app/src-tauri/target
-/extension/build
-/packaging/out
 *.prismpart
 .DS_Store
 Thumbs.db
 /.vite
 *.log
-!docs/research/**/*.log
 /dist-release
 /app/src-tauri/binaries
-
-# Rendered films ship as release assets (too large for git)
-/marketing/video/*.mp4
 
 # session-local files (never commit)
 /audit-report.md

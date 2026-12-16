@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Questions & ideas
-    url: https://github.com/FortoGraphy/prism-download-manager/discussions
-    about: Ask and discuss in GitHub Discussions.
+  - name: Port status & step log
+    url: https://github.com/abapqlcm/prism-android/blob/android-port/ANDROID_PORT.md
+    about: Current state, obstacle map and build history of the Android port.
+  - name: Upstream desktop app
+    url: https://github.com/FortoGraphy/prism-download-manager
+    about: The desktop app this port is based on (issues, discussions, releases).

@@ -10,7 +10,7 @@ The port is in its **skeleton stage**: the Tauri Android project structure and t
 
 - Current status, obstacle map, and step log: [**ANDROID_PORT.md**](ANDROID_PORT.md)
 - Branch: `android-port` (the `main` branch stays a pristine copy of the upstream base commit)
-- CI: [`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml) — debug APK for `aarch64` (arm64-v8a), currently red; first failure and the exact fix plan are recorded in ANDROID_PORT.md
+- CI: [`.github/workflows/android-ci.yml`](.github/workflows/android-ci.yml) — debug APK for `aarch64` (arm64-v8a); build history and known issues are recorded in ANDROID_PORT.md
 
 ## Planned for Android
 
