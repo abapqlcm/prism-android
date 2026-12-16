@@ -1381,6 +1381,21 @@ impl Core {
         Err(anyhow!("torrent downloads are not available on Android yet"))
     }
 
+    // Android: torrents are not ported yet (B7 in ANDROID_PORT.md); the commands
+    // stay callable so the UI has no dead buttons, they just report unavailable.
+    #[cfg(target_os = "android")]
+    pub async fn inspect_torrent(
+        &self,
+        _source: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        Err(anyhow!("torrent downloads are not available on Android yet"))
+    }
+
+    #[cfg(target_os = "android")]
+    pub async fn torrent_files(&self, _id: &str) -> Result<(serde_json::Value, Vec<usize>)> {
+        Err(anyhow!("torrent downloads are not available on Android yet"))
+    }
+
     #[allow(clippy::too_many_arguments)]
     #[cfg(not(target_os = "android"))]
     pub fn add_torrent(
@@ -3441,18 +3456,3 @@ mod file_name_tests {
         core.shutdown().await;
     }
 }
-
-    // Android: torrents are not ported yet (B7 in ANDROID_PORT.md); the commands
-    // stay callable so the UI has no dead buttons, they just report unavailable.
-    #[cfg(target_os = "android")]
-    pub async fn inspect_torrent(
-        &self,
-        _source: serde_json::Value,
-    ) -> Result<serde_json::Value> {
-        Err(anyhow!("torrent downloads are not available on Android yet"))
-    }
-
-    #[cfg(target_os = "android")]
-    pub async fn torrent_files(&self, _id: &str) -> Result<(serde_json::Value, Vec<usize>)> {
-        Err(anyhow!("torrent downloads are not available on Android yet"))
-    }

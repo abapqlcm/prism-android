@@ -105,6 +105,22 @@ pub fn schedule_wake(unix_secs: i64) -> PResult<()> {
     imp::schedule_wake(unix_secs)
 }
 
+#[cfg(target_os = "android")]
+mod imp {
+    use super::*;
+    // Android port (A4 in ANDROID_PORT.md): system power actions are not
+    // available; keep the API surface so callers compile unchanged.
+    pub fn power(_action: PowerAction) -> PResult<()> {
+        Err(PlatformError::Failed("not available on Android yet".into()))
+    }
+    pub fn set_keep_awake(on: bool) {
+        let _ = on; // wakelocks will be handled by the foreground service (B1)
+    }
+    pub fn schedule_wake(_unix_secs: i64) -> PResult<()> {
+        Err(PlatformError::Failed("not available on Android yet".into()))
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;

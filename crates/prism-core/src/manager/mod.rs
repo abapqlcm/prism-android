@@ -233,12 +233,14 @@ impl Core {
             events,
             engine,
             video,
+            #[cfg(not(target_os = "android"))]
             torrent: tokio::sync::OnceCell::new(),
             queue_limiters: Mutex::new(HashMap::new()),
             admission: Mutex::new(()),
             outcomes: outcome_tx,
             data_dir: opts.data_dir.clone(),
             ipc: Mutex::new(None),
+            #[cfg(not(target_os = "android"))]
             clipboard: Mutex::new(None),
             post_action_cancel: Mutex::new(None),
             ext_seen: std::sync::atomic::AtomicI64::new(
@@ -269,6 +271,7 @@ impl Core {
                 Err(e) => tracing::error!("browser IPC unavailable: {e}"),
             }
         }
+        #[cfg(not(target_os = "android"))]
         if opts.clipboard {
             core.start_clipboard_monitor();
         }
@@ -425,6 +428,7 @@ impl Core {
         self.0.engine.global_limiter().set_rate(global);
         self.apply_engine_config();
         self.0.video.set_options(jobs::video_options(&s));
+        #[cfg(not(target_os = "android"))]
         if let Some(t) = self.0.torrent.get() {
             t.set_limits(global, global);
             t.set_extra_trackers(s.connection.extra_trackers());
@@ -830,6 +834,7 @@ impl Core {
                     job.cancel(delete_files);
                 }
                 if item.kind == ItemKind::Torrent
+                    #[cfg(not(target_os = "android"))]
                     && let (Some(t), Some(hash)) = (self.0.torrent.get(), jobs::torrent_hash(&item))
                 {
                     let _ = t.remove(&hash, delete_files).await;
@@ -954,6 +959,7 @@ impl Core {
                 .get(id)
                 .map(|h| h.iter().copied().collect())
                 .unwrap_or_default(),
+            #[cfg(not(target_os = "android"))]
             torrent: job.and_then(|j| j.torrent_details(self)),
             item,
         })
@@ -1232,6 +1238,7 @@ impl Core {
     /// finished. A finished torrent loaded again holds its files open and brings deleted ones
     /// back (#82). Torrents no download knows are dropped too, unless an unfinished torrent's
     /// hash isn't known yet (it might be that one).
+    #[cfg(not(target_os = "android"))]
     fn torrents_to_keep(&self) -> impl Fn(&str) -> bool + Send + Sync + 'static {
         let mut active = std::collections::HashSet::new();
         let mut finished = std::collections::HashSet::new();
@@ -1339,6 +1346,7 @@ impl Core {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         self.checkpoint().await;
+        #[cfg(not(target_os = "android"))]
         if let Some(t) = self.0.torrent.get() {
             t.shutdown().await;
         }

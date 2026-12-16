@@ -33,6 +33,7 @@ pub struct ItemDetails {
     pub progress: Option<Progress>,
     pub speed_history: Vec<u64>,
     /// A running torrent's pieces and peers, shown in place of segments and connections.
+    #[cfg(not(target_os = "android"))]
     pub torrent: Option<TorrentDetails>,
 }
 
@@ -40,9 +41,9 @@ pub struct ItemDetails {
 /// once (#176).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg(not(target_os = "android"))]
 pub struct TorrentDetails {
     /// None until the torrent's metadata is in and its data on disk checked.
+    #[cfg(not(target_os = "android"))]
     pub pieces: Option<prism_torrent::TorrentPieces>,
     /// The connected peers, the ones that sent the most first.
     pub peers: Vec<PeerInfo>,
@@ -538,11 +539,11 @@ pub(crate) fn torrent_hash(item: &DownloadItem) -> Option<String> {
         .get("infoHash")?
         .as_str()
         .map(String::from)
+}
 
 #[cfg(target_os = "android")]
 pub(crate) fn torrent_hash(_item: &DownloadItem) -> Option<String> {
     None
-}
 }
 
 pub(crate) fn video_temp_dir(item: &DownloadItem) -> PathBuf {
