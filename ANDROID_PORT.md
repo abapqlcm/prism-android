@@ -157,6 +157,10 @@ Fix cycles so far (all against the first green goal, skeleton compile):
     dependencies require it under AGP 8).
 14. compileSdk bumped to **35** (androidx.activity 1.10.1 AAR metadata requires >= 35;
     runner image ships android-35). targetSdk stays 34 for now.
+15. **GREEN** — run 49908958359 (commit `cbc437c`, ~48 min): full chain worked —
+    placeholder frontend build → Rust aarch64 lib (`libprism_app.so`) → Gradle
+    `assembleUniversalDebug` → APK. Artifact `prism-android-debug-aarch64`:
+    `app-universal-debug.apk`, ~199 MB (debug, unstripped; release will be much smaller).
 
 ### Step 3 — Repository hygiene (done)
 
@@ -186,16 +190,16 @@ Fix cycles so far (all against the first green goal, skeleton compile):
 | Obstacle map | ✅ (A1–A12, B1–B8 above) |
 | Tauri Android skeleton | ✅ gen/android from official CLI v2.12 template + lib.rs + mipmaps |
 | Android CI workflow | ✅ `.github/workflows/android-ci.yml` |
-| First CI build (debug APK, aarch64) | 🔴 RED — fails in `Set up Android SDK` (setup-android v3: sdkmanager "Failed to find package 'tools'", exit 1). Rust/Gradle never started. Fix deferred to next session by rule |
+| First CI build (debug APK, aarch64) | ✅ **GREEN** — run 49908958359 (commit `cbc437c`): debug APK built and uploaded as artifact `prism-android-debug-aarch64` |
 | Desktop workflows & dependabot | ✅ removed from `android-port`; PR #1 (Dependabot) closed unmerged |
 | README | ✅ rewritten for Android (attribution + license preserved) |
+| APK artifact verified | ✅ `app-universal-debug.apk` (~199 MB debug, contains only `lib/arm64-v8a/libprism_app.so` — arm64) |
 
 ## Next step (for the next session)
 
-1. Fix the `Set up Android SDK` step in `.github/workflows/android-ci.yml` (see Step 2:
-   replace/pin `android-actions/setup-android@v3`, call `sdkmanager` directly for
-   `ndk;27.0.12077973`, `platforms;android-37`, `build-tools;37.0.0`), then re-run.
-2. First green run then reveals the real Rust aarch64 compile chain; fix error-by-error.
-3. Then: cfg-gate plan per obstacle (A1–A12) — start with `prism-app` desktop shell being
+1. ✅ DONE — CI is green and the debug APK artifact is produced (aarch64).
+2. Next capability session: wire the real UI/app (B6) — replace the placeholder page with
+   the actual Prism frontend and hook `prism-core` commands (one feature at a time).
+3. Keep following the cfg-gate plan per obstacle (A1–A12) as features are wired
    fully bypassed on Android (mobile entry minimal shell).
 4. Keep every feature port incremental: one capability per session, update this file each time.
