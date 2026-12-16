@@ -69,7 +69,7 @@ jobs:
           # disable incremental compilation to reduce cache churn on CI
           CARGO_INCREMENTAL: 0
           TAURI_ANDROID_PROJECT_NAME: prism
-        run: npx tauri android build --target aarch64 --debug --config tauri.android.conf.json
+        run: npx tauri android build --target aarch64 --debug --config src-tauri/tauri.android.conf.json
 
       - name: Locate APK
         id: apk
