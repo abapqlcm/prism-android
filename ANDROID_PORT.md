@@ -113,6 +113,23 @@ Derived from `audit-report.md` + targeted structure checks (no line-by-line re-a
 Per session rule, the error chain is NOT being fixed in this session; the next session
 starts at this exact point.
 
+### Step 3 — Repository hygiene (done)
+
+- **PR #1 closed unmerged**: Dependabot's `Bump the github-actions group with 4 updates`
+  (checkout / setup-java / setup-android / upload-artifact). Closing comment added: the
+  SDK setup failure is tracked in ANDROID_PORT.md and the fix will land directly on
+  `android-port` next session; a version bump would not have fixed the `tools` package
+  issue. Dependabot is fully disabled for this repo: `.github/dependabot.yml` removed
+  from the default branch and vulnerability alerts are off.
+- **Desktop workflows removed** from `android-port`: `ci.yml` (test matrix
+  ubuntu/windows/macos), `badge-refresh.yml`, `kani.yml`, `pages.yml`, `release.yml`.
+  Only `android-ci.yml` remains. Remote workflow list is checked to confirm only
+  Android CI stays active.
+- **README rewritten for the Android port** (upstream desktop README replaced):
+  intro, port status + link to this file, planned Android capabilities vs. dropped
+  desktop features, how to build via Actions and fetch the APK artifact, and
+  attribution/license (fork of FortoGraphy/prism-download-manager, MIT, LICENSE kept).
+
 ---
 
 ## Current status (updated after each step)
@@ -125,6 +142,8 @@ starts at this exact point.
 | Tauri Android skeleton | ✅ gen/android from official CLI v2.12 template + lib.rs + mipmaps |
 | Android CI workflow | ✅ `.github/workflows/android-ci.yml` |
 | First CI build (debug APK, aarch64) | 🔴 RED — fails in `Set up Android SDK` (setup-android v3: sdkmanager "Failed to find package 'tools'", exit 1). Rust/Gradle never started. Fix deferred to next session by rule |
+| Desktop workflows & dependabot | ✅ removed from `android-port`; PR #1 (Dependabot) closed unmerged |
+| README | ✅ rewritten for Android (attribution + license preserved) |
 
 ## Next step (for the next session)
 
