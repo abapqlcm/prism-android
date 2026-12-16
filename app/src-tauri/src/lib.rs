@@ -12,13 +12,19 @@ pub fn run() {
   // The desktop tauri.conf.json window setup (transparent frameless window,
   // tray, updater, desktop plugins) is not applied on Android.
   std::thread::spawn(move || {
-    let _ = tauri::Builder::<tauri::Wry>::default()
-      .run(tauri::generate_context!())
-      .and_then(|app| {
-        tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::App("index.html".into()))
-          .build()?;
-        Ok(())
-      });
+    // Builder::run consumes the app handle internally; build first, create the
+    // window against the App, then run the event loop.
+    if let Ok(app) =
+      tauri::Builder::<tauri::Wry>::default().build(tauri::generate_context!())
+    {
+      let _ = tauri::WebviewWindowBuilder::new(
+        &app,
+        "main",
+        tauri::WebviewUrl::App("index.html".into()),
+      )
+      .build();
+      let _ = app.run(|_app_handle, _event| {});
+    }
   });
 }
 
