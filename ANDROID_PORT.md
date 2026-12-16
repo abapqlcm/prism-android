@@ -155,6 +155,8 @@ Fix cycles so far (all against the first green goal, skeleton compile):
     36/37 later ONLY by installing the platform in the workflow.
 13. `android.useAndroidX=true` added to `gradle.properties` (webkit/appcompat/material
     dependencies require it under AGP 8).
+14. compileSdk bumped to **35** (androidx.activity 1.10.1 AAR metadata requires >= 35;
+    runner image ships android-35). targetSdk stays 34 for now.
 
 ### Step 3 — Repository hygiene (done)
 
