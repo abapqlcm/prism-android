@@ -1,6 +1,6 @@
 //! `invoke` commands exposed to the UI. Thin wrappers over `prism_core::Core`.
 
-use crate::windows;
+use crate::desktop::windows;
 use prism_core::events::{BatchInfo, CaptureInfo, CaptureSource, VideoCapture};
 use prism_core::grabber::GrabberConfig;
 use prism_core::manager::{
@@ -32,14 +32,14 @@ pub async fn update_settings(
     patch: serde_json::Value,
 ) -> CmdResult<Settings> {
     let settings = core.update_settings(&patch).map_err(err)?;
-    crate::apply_shell_settings(&app, &settings);
+    crate::desktop::apply_shell_settings(&app, &settings);
     Ok(settings)
 }
 
 #[tauri::command]
 pub async fn toggle_speed_limiter(core: State<'_, Core>, app: AppHandle) -> CmdResult<bool> {
     let on = core.toggle_speed_limiter().map_err(err)?;
-    crate::tray::refresh(&app);
+    crate::desktop::tray::refresh(&app);
     Ok(on)
 }
 
@@ -327,7 +327,7 @@ pub async fn cancel_zip_file(core: State<'_, Core>, id: String, index: u32) -> C
 /// Whether the OS puts a material (Mica / vibrancy) behind the window (see main.rs).
 #[tauri::command]
 pub fn native_material() -> bool {
-    crate::native_material_supported()
+    crate::desktop::native_material_supported()
 }
 
 #[tauri::command]
@@ -846,7 +846,7 @@ pub async fn import_settings(
 ) -> CmdResult<Settings> {
     let text = std::fs::read_to_string(path).map_err(err)?;
     let s = core.import_settings(&text).map_err(err)?;
-    crate::apply_shell_settings(&app, &s);
+    crate::desktop::apply_shell_settings(&app, &s);
     Ok(s)
 }
 
@@ -874,12 +874,12 @@ pub async fn update_ytdlp(core: State<'_, Core>) -> CmdResult<serde_json::Value>
 
 #[tauri::command]
 pub async fn integration_status(core: State<'_, Core>) -> CmdResult<serde_json::Value> {
-    Ok(with_extension_state(crate::integration::status(), &core))
+    Ok(with_extension_state(crate::desktop::integration::status(), &core))
 }
 
 #[tauri::command]
 pub async fn repair_integration(core: State<'_, Core>) -> CmdResult<serde_json::Value> {
-    crate::integration::register()
+    crate::desktop::integration::register()
         .map(|s| with_extension_state(s, &core))
         .map_err(err)
 }
@@ -900,17 +900,17 @@ fn with_extension_state(mut status: serde_json::Value, core: &Core) -> serde_jso
 
 #[tauri::command]
 pub async fn extension_dir(app: AppHandle) -> CmdResult<Option<PathBuf>> {
-    Ok(crate::integration::extension_dir(&app))
+    Ok(crate::desktop::integration::extension_dir(&app))
 }
 
 #[tauri::command]
 pub async fn extension_folder(app: AppHandle, firefox: bool) -> CmdResult<Option<PathBuf>> {
-    Ok(crate::integration::extension_folder(&app, firefox))
+    Ok(crate::desktop::integration::extension_folder(&app, firefox))
 }
 
 #[tauri::command]
 pub async fn open_browser(browser: String) -> CmdResult<()> {
-    crate::integration::open_browser(&browser)
+    crate::desktop::integration::open_browser(&browser)
 }
 
 /// Opens Prism's Chrome Web Store page in `browser`, or in the default browser when that one
@@ -957,7 +957,7 @@ pub async fn play_sound(
         let custom = s
             .custom_file(&kind, &complete)
             .map(std::path::PathBuf::from);
-        crate::sound::play(&kind, &complete, s.volume, custom);
+        crate::desktop::sound::play(&kind, &complete, s.volume, custom);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = (core, kind, complete_sound);
@@ -966,11 +966,11 @@ pub async fn play_sound(
 
 #[tauri::command]
 pub async fn open_extension_store(app: AppHandle, browser: String) -> CmdResult<()> {
-    if crate::integration::open_extension_store(&browser).is_ok() {
+    if crate::desktop::integration::open_extension_store(&browser).is_ok() {
         return Ok(());
     }
     app.opener()
-        .open_url(crate::integration::store_url(&browser), None::<&str>)
+        .open_url(crate::desktop::integration::store_url(&browser), None::<&str>)
         .map_err(err)
 }
 
@@ -1012,8 +1012,8 @@ pub async fn main_window_starts_visible(core: State<'_, Core>) -> CmdResult<bool
     // in the tray until the user opens it. A main window created again (after it was closed in
     // the tray, see windows::release_main_later) is one the user asked for.
     use std::sync::atomic::Ordering;
-    let background = crate::STARTED_IN_BACKGROUND.load(Ordering::Relaxed);
-    Ok(crate::windows::MAIN_WANTED.load(Ordering::SeqCst)
+    let background = crate::desktop::STARTED_IN_BACKGROUND.load(Ordering::Relaxed);
+    Ok(crate::desktop::windows::MAIN_WANTED.load(Ordering::SeqCst)
         || core.settings().general.starts_with_main_window(background))
 }
 
@@ -1033,8 +1033,8 @@ pub fn app_run_id() -> u64 {
 /// The language the UI shows (already resolved from the setting), for the tray and notifications.
 #[tauri::command]
 pub async fn set_ui_language(app: AppHandle, language: String) -> CmdResult<()> {
-    if crate::i18n::set_language(&language) {
-        crate::tray::relabel(&app);
+    if crate::desktop::i18n::set_language(&language) {
+        crate::desktop::tray::relabel(&app);
     }
     Ok(())
 }
@@ -1061,21 +1061,21 @@ pub async fn show_main(app: AppHandle) -> CmdResult<()> {
 #[tauri::command]
 pub async fn set_autostart(app: AppHandle, enabled: bool) -> CmdResult<bool> {
     use tauri_plugin_autostart::ManagerExt;
-    if let Some(result) = crate::packaged::set_autostart(enabled) {
+    if let Some(result) = crate::desktop::packaged::set_autostart(enabled) {
         return result;
     }
     let al = app.autolaunch();
     if enabled { al.enable() } else { al.disable() }.map_err(err)?;
     #[cfg(target_os = "linux")]
     if enabled {
-        crate::appimage::fix_autostart_entry(&app.package_info().name);
+        crate::desktop::appimage::fix_autostart_entry(&app.package_info().name);
     }
     al.is_enabled().map_err(err)
 }
 
 #[tauri::command]
 pub async fn quit_app(app: AppHandle) {
-    crate::quit(&app).await
+    crate::desktop::quit(&app).await
 }
 
 #[tauri::command]
@@ -1101,5 +1101,5 @@ pub async fn clipboard_write(text: String) -> CmdResult<()> {
 
 #[tauri::command]
 pub async fn data_dir(app: AppHandle) -> CmdResult<PathBuf> {
-    Ok(crate::packaged::shown_data_dir(app.state::<Core>().data_dir()))
+    Ok(crate::desktop::packaged::shown_data_dir(app.state::<Core>().data_dir()))
 }

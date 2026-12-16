@@ -22,7 +22,7 @@ pub fn bundled_host_path() -> PathBuf {
 /// AppImage path is recorded in `<data dir>/app-path` for the host to start the app.
 pub fn host_path() -> PathBuf {
     // Microsoft Store install: the alias keeps its path when the Store updates the package.
-    if let Some(alias) = crate::packaged::host_alias() {
+    if let Some(alias) = crate::desktop::packaged::host_alias() {
         return alias;
     }
     let bundled = bundled_host_path();
@@ -58,7 +58,7 @@ fn host_present(host: &std::path::Path) -> bool {
 /// LocalCache folder (see `packaged::native_messaging_dir`); other builds use the defaults.
 fn locations() -> Locations {
     Locations {
-        manifest_dir: crate::packaged::native_messaging_dir(),
+        manifest_dir: crate::desktop::packaged::native_messaging_dir(),
         ..Locations::default()
     }
 }

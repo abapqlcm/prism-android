@@ -685,7 +685,7 @@ fn create_main(app: &AppHandle) {
         match built {
             Ok(window) => {
                 tracing::info!("opened the main window again");
-                crate::apply_window_material(&window, &app.state::<Core>().settings());
+                crate::desktop::apply_window_material(&window, &app.state::<Core>().settings());
                 if zoom() != 1.0 {
                     let _ = window.set_zoom(zoom());
                 }

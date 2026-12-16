@@ -7,6 +7,9 @@
 
 pub mod antivirus;
 pub mod categories;
+// Clipboard monitoring needs a desktop clipboard backend (arboard): the Android
+// build compiles without this module (feature A5 in ANDROID_PORT.md).
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub mod clipboard;
 pub mod db;
 pub mod events;

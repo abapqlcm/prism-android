@@ -25,3 +25,8 @@ Thumbs.db
 /audit-report.md
 /.local/
 /.local-py/
+
+# port session tooling (never commit)
+/.port-tools/
+/.local-py/
+/.npm-cache/

@@ -124,6 +124,7 @@ pub(crate) struct Inner {
     pub outcomes: mpsc::UnboundedSender<JobOutcome>,
     pub data_dir: PathBuf,
     pub ipc: Mutex<Option<crate::ipc::IpcServer>>,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     pub clipboard: Mutex<Option<crate::clipboard::ClipboardMonitor>>,
     pub post_action_cancel: Mutex<Option<tokio_util::sync::CancellationToken>>,
     /// Last time the browser extension talked to us (ms since epoch, 0 = never).
@@ -1250,6 +1251,7 @@ impl Core {
         move |hash: &str| active.contains(hash) || (unknown && !finished.contains(hash))
     }
 
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     fn start_clipboard_monitor(&self) {
         let weak = Arc::downgrade(&self.0);
         let weak2 = weak.clone();

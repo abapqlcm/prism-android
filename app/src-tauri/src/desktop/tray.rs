@@ -1,6 +1,6 @@
 //! System tray icon with a quick menu and live state (idle / downloading / paused).
 
-use crate::i18n::tr;
+use crate::desktop::i18n::tr;
 use prism_core::manager::Core;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::image::Image;
@@ -198,9 +198,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .on_menu_event(|app, event| {
             let app = app.clone();
             match event.id().as_ref() {
-                "show" => crate::windows::show_main(&app),
+                "show" => crate::desktop::windows::show_main(&app),
                 "add" => {
-                    let _ = crate::windows::open(&app, "addurl", None);
+                    let _ = crate::desktop::windows::open(&app, "addurl", None);
                 }
                 "pause_all" => app.state::<Core>().pause_all(),
                 "resume_all" => app.state::<Core>().resume_all(),
@@ -209,10 +209,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
                     refresh(&app);
                 }
                 "mini" => {
-                    let _ = crate::windows::toggle_mini(&app);
+                    let _ = crate::desktop::windows::toggle_mini(&app);
                 }
                 "dropzone" => {
-                    let _ = crate::windows::toggle_dropzone(&app);
+                    let _ = crate::desktop::windows::toggle_dropzone(&app);
                 }
                 "hide_tray" => {
                     let _ = app.state::<Core>().update_settings(&serde_json::json!({
@@ -220,13 +220,13 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
                     }));
                     // The menu that offered this is gone now: open the window so Prism is not left
                     // running with nothing on screen to click.
-                    if !crate::windows::main_is_open(&app) {
-                        crate::windows::show_main(&app);
+                    if !crate::desktop::windows::main_is_open(&app) {
+                        crate::desktop::windows::show_main(&app);
                     }
                     sync_visibility(&app, true);
                 }
                 "quit" => {
-                    tauri::async_runtime::spawn(async move { crate::quit(&app).await });
+                    tauri::async_runtime::spawn(async move { crate::desktop::quit(&app).await });
                 }
                 _ => {}
             }
@@ -238,7 +238,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<TrayIcon> {
                 ..
             } = event
             {
-                crate::windows::show_main(tray.app_handle());
+                crate::desktop::windows::show_main(tray.app_handle());
             }
         })
         .build(app)?;

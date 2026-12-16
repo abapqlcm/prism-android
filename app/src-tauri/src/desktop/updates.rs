@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
-use crate::commands::CmdResult;
+use crate::desktop::commands::CmdResult;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,7 +26,7 @@ pub struct UpdateInfo {
 fn can_self_update() -> bool {
     use tauri::utils::config::BundleType;
     // Microsoft Store installs are updated by the Store.
-    if crate::packaged::is_packaged() {
+    if crate::desktop::packaged::is_packaged() {
         return false;
     }
     let portable = std::env::current_exe()
@@ -46,7 +46,7 @@ fn can_self_update() -> bool {
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> CmdResult<Option<UpdateInfo>> {
     // The Store installs updates itself: never offer a download from GitHub there.
-    if crate::packaged::is_packaged() {
+    if crate::desktop::packaged::is_packaged() {
         return Ok(None);
     }
     let updater = app.updater().map_err(|e| e.to_string())?;
@@ -141,7 +141,7 @@ fn restart_with_window(app: &AppHandle) -> ! {
 
 /// Checkpoint every download and remember what was running, so it continues after the restart.
 async fn shutdown_for_restart(app: &AppHandle) {
-    crate::QUITTING.store(true, Ordering::SeqCst);
+    crate::desktop::QUITTING.store(true, Ordering::SeqCst);
     if let Some(core) = app.try_state::<Core>() {
         core.shutdown_for_restart().await;
     }
