@@ -11,6 +11,22 @@ step so a fresh session (no memory) can continue exactly where this one left off
 
 ---
 
+## Session rules (binding for every session on this repo)
+
+- In this harness, the pattern `const out = await tools.bash(...)` inside a JS program
+  fails; NEVER use it. Run every shell command through the direct `bash` tool call,
+  one simple direct invocation per command, no wrapper JavaScript, no PTC for shell.
+- Combine related shell steps into ONE shell command joined with `&&` or `;` to keep
+  the number of steps low; keep each output short (tail only).
+- GitHub token is read ONLY from `/root/.github-token`; never print it, never store it
+  in remotes/config. Use a temporary credential helper and unset it right after push.
+- No heavy toolchains on this server (no Android SDK/NDK, no JDK); builds run on
+  GitHub Actions only.
+- `audit-report.md`, `/.local*`, `/.port-tools/`, `/.local-py/`, `/.npm-cache/` are
+  session-local and must never be committed.
+
+---
+
 ## Step log
 
 ### Step 0 — Dedicated repo (done)
@@ -112,6 +128,24 @@ Derived from `audit-report.md` + targeted structure checks (no line-by-line re-a
 
 Per session rule, the error chain is NOT being fixed in this session; the next session
 starts at this exact point.
+
+### Step 3b — CI debugging log (sessions on android-port)
+
+Fix cycles so far (all against the first green goal, skeleton compile):
+
+1. `setup-android@v3` → runner SDK env exports (SDK preinstalled; the action itself fails).
+2. `--config tauri.android.conf.json` → path relative to `app/` working dir.
+3. `MainActivity.kt` must live under `java/dev/prism/manager/` (full identifier path).
+4. torrent engine (librqbit → openssl-sys) cfg-gated out of the Android build (B7).
+5. lib target (`[lib] prism_app, crate-type staticlib/cdylib/rlib`) added — required by Tauri mobile.
+6. `bundle.externalBin` emptied on Android (native host sidecar is desktop-only, A1).
+7. `bundle.resources` nulled per-key (RFC 7396 merge-patch: `{}` merges, `null` deletes).
+8. desktop-shell fallout fixes (struct fields/ctor/let-chain cfg placement, platform.rs android imp stub).
+9. mobile entry fixed to `build()` → window on `App` → `app.run()`.
+10. **`settings.gradle` was missing from our fetched skeleton** (it was never committed): without
+    `include ':app'` the Gradle build had no app module, hence `Task 'assembleUniversalDebug'
+    not found`. Template file fetched from CLI v2.12.2 and committed; ALSO pinned AGP 8.7.3 +
+    Gradle 8.9 (template AGP 9.3.1 pairing was untested with flavors here).
 
 ### Step 3 — Repository hygiene (done)
 
