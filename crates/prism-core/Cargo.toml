@@ -38,7 +38,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 crc32fast = "1.5"
 
-#[target.'cfg(not(target_os = "android"))'.dependencies]
+[target.'cfg(not(target_os = "android"))'.dependencies]
 # Torrent engine (librqbit) is desktop-only for now (obstacle B7 in ANDROID_PORT.md;
 # its sha1 wrapper pulls OpenSSL on Android).
 prism-torrent = { path = "../prism-torrent" }
