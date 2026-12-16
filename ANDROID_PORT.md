@@ -153,6 +153,8 @@ Fix cycles so far (all against the first green goal, skeleton compile):
 12. compileSdk/targetSdk pinned to **34**: the ubuntu-26.04 runner image ships only the
     `android-34` platform (not 37), and remote sdkmanager cannot fetch 37. Raise back to
     36/37 later ONLY by installing the platform in the workflow.
+13. `android.useAndroidX=true` added to `gradle.properties` (webkit/appcompat/material
+    dependencies require it under AGP 8).
 
 ### Step 3 — Repository hygiene (done)
 
