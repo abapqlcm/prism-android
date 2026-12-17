@@ -87,7 +87,7 @@ class MainActivity : TauriActivity() {
       if (clean.isEmpty()) return
       pendingShares.offer(clean)
       webViewRef?.get()?.post {
-`        webViewRef?.get()?.evaluateJavascript(
+        webViewRef?.get()?.evaluateJavascript(
           "window.dispatchEvent(new Event('prism:share-ready'))",
           null
         )
