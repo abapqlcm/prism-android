@@ -1338,10 +1338,19 @@
   "This download folder is read-only on Android. Choose a writable folder in Settings.": "This download folder is read-only on Android. Choose a writable folder in Settings.",
   "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.": "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.",
   "APK": "APK",
-  "Rism": "Rism",
   "Prism could not start": "Rism başlatılamadı",
   "About Prism": "Rism hakkında",
   "Prism follows your system's language unless you pick one here": "Burada bir dil seçmediğiniz sürece Rism sisteminizin dilini kullanır",
   "When downloads finish or fail while Prism is in the background": "Rism arka plandayken indirmeler tamamlandığında veya başarısız olduğunda",
-  "Nothing downloading — open Prism": "İndirilen bir şey yok — Rism'i aç"
+  "Nothing downloading — open Prism": "İndirilen bir şey yok — Rism'i aç",
+  "Allow": "İzin ver",
+  "Not now": "Şimdi değil",
+  "Stay in the loop": "Takipte kalın",
+  "Live progress in your notification shade and know the moment your download finishes.": "Bildirim panelinde canlı ilerleme görün ve indirme bittiği anda haberdar olun.",
+  "Save to Download/Rism": "Download/Rism klasörüne kaydet",
+  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Tüm dosyaları her dosya yöneticisinde görüncek şekilde Download/Rism içine düzenli kaydedin.",
+  "One-tap APK install": "Tek dokunuşla APK yükle",
+  "Open downloaded APK files directly in the Android installer with a single tap.": "İndirilen APK dosyalarını tek dokunuşla doğrudan Android yükleyicisinde açın.",
+  "Download complete: {name}": "İndirme tamamlandı: {name}",
+  "Already in your downloads": "Zaten indirmelerinizde var"
 }

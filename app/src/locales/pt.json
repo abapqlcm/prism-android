@@ -1362,10 +1362,19 @@
   "This download folder is read-only on Android. Choose a writable folder in Settings.": "This download folder is read-only on Android. Choose a writable folder in Settings.",
   "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.": "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.",
   "APK": "APK",
-  "Rism": "Rism",
   "Prism could not start": "Não foi possível iniciar o Rism",
   "About Prism": "Sobre o Rism",
   "Prism follows your system's language unless you pick one here": "O Rism segue o idioma do sistema, a menos que você escolha um aqui",
   "When downloads finish or fail while Prism is in the background": "Quando downloads terminarem ou falharem com o Rism em segundo plano",
-  "Nothing downloading — open Prism": "Nada baixando — abrir Rism"
+  "Nothing downloading — open Prism": "Nada baixando — abrir Rism",
+  "Allow": "Permitir",
+  "Not now": "Agora não",
+  "Stay in the loop": "Fique por dentro",
+  "Live progress in your notification shade and know the moment your download finishes.": "Acompanhe o progresso nas notificações e saiba na hora quando o download terminar.",
+  "Save to Download/Rism": "Salvar em Download/Rism",
+  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Mantenha tudo organizado em Download/Rism, visível em qualquer gerenciador de arquivos.",
+  "One-tap APK install": "Instalar APK com um toque",
+  "Open downloaded APK files directly in the Android installer with a single tap.": "Abra arquivos APK baixados diretamente no instalador do Android com um toque.",
+  "Download complete: {name}": "Download concluído: {name}",
+  "Already in your downloads": "Já está nos seus downloads"
 }

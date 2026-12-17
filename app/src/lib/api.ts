@@ -342,7 +342,32 @@ export const api = {
   quit: () => invoke<void>("quit_app"),
   freeSpace: (path: string) => invoke<number | null>("free_space", { path }),
   takePendingShare: () => invoke<string | null>("take_pending_share"),
+  mobilePublishCompletedFile: (path: string, fileName: string, category: string) =>
+    invoke<string | null>("mobile_publish_completed_file", { path, fileName, category }),
+  mobileGetPermissionStates: () => invoke<AndroidPermissionStates>("mobile_get_permission_states"),
+  mobileRequestAndroidPermission: (permission: "notifications" | "storage" | "installPackages") =>
+    invoke<boolean>("mobile_request_android_permission", { permission }),
+  mobileOpenAppSettings: () => invoke<void>("mobile_open_app_settings"),
+  mobileVibrateHaptic: (style: "light" | "success" | "warning" | "error") =>
+    invoke<void>("mobile_vibrate_haptic", { style }),
+  mobileSyncDownloadService: (args: {
+    active: boolean;
+    itemId?: string | null;
+    fileName?: string | null;
+    percent?: number | null;
+    speedBps?: number | null;
+    etaSecs?: number | null;
+    status?: string | null;
+    count?: number | null;
+  }) => invoke<void>("mobile_sync_download_service", { args }),
 };
+
+export interface AndroidPermissionStates {
+  sdkInt?: number;
+  notifications?: boolean;
+  storage?: boolean;
+  installPackages?: boolean;
+}
 
 
 export interface ToolInfo {

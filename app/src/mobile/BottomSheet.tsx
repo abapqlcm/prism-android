@@ -55,7 +55,7 @@ export function BottomSheet({
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ type: "spring", stiffness: 390, damping: 36 }}
             onClick={(e) => e.stopPropagation()}
           >
             <div
@@ -73,12 +73,24 @@ export function BottomSheet({
                 if (dragStartY.current == null) return;
                 const dy = e.clientY - dragStartY.current;
                 dragStartY.current = null;
-                if (sheetRef.current) sheetRef.current.style.transform = "";
+                if (sheetRef.current) {
+                  sheetRef.current.style.transition = "transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1)";
+                  sheetRef.current.style.transform = "";
+                  setTimeout(() => {
+                    if (sheetRef.current) sheetRef.current.style.transition = "";
+                  }, 330);
+                }
                 if (dy > 84) onClose();
               }}
               onPointerCancel={() => {
                 dragStartY.current = null;
-                if (sheetRef.current) sheetRef.current.style.transform = "";
+                if (sheetRef.current) {
+                  sheetRef.current.style.transition = "transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1)";
+                  sheetRef.current.style.transform = "";
+                  setTimeout(() => {
+                    if (sheetRef.current) sheetRef.current.style.transition = "";
+                  }, 290);
+                }
               }}
             >
               <div className="m-sheet__handle" />

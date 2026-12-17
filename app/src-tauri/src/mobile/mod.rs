@@ -143,6 +143,12 @@ pub fn run_shell() {
             commands::free_space,
             commands::data_dir,
             commands::take_pending_share,
+            commands::mobile_publish_completed_file,
+            commands::mobile_get_permission_states,
+            commands::mobile_request_android_permission,
+            commands::mobile_open_app_settings,
+            commands::mobile_vibrate_haptic,
+            commands::mobile_sync_download_service,
         ])
         .build(tauri::generate_context!())
     {
@@ -168,6 +174,10 @@ pub fn run_shell() {
     // SAFETY: called once during single-threaded mobile shell startup before Core/spawn.
     unsafe {
         std::env::set_var(prism_core::paths::DOWNLOAD_DIR_ENV, &download_dir);
+        std::env::set_var(
+            prism_core::paths::STAGING_DIR_ENV,
+            data_dir.join("staging"),
+        );
     }
     tracing::info!(
         "Rism {} starting (Android shell); default download dir = {}",
@@ -211,9 +221,190 @@ pub fn run_shell() {
 fn spawn_event_forwarder(app: tauri::AppHandle, core: Core) {
     let mut rx = core.subscribe();
     tauri::async_runtime::spawn(async move {
+        #[cfg(target_os = "android")]
+        let mut last_notif_update = std::time::Instant::now() - std::time::Duration::from_secs(5);
+        #[cfg(target_os = "android")]
+        let mut service_running = false;
+        #[cfg(target_os = "android")]
+        let mut active_count: usize = 0;
+        #[cfg(target_os = "android")]
+        let mut latest_progress: std::collections::HashMap<String, prism_core::model::Progress> =
+            std::collections::HashMap::new();
+
         loop {
             match rx.recv().await {
                 Ok(event) => {
+                    #[cfg(target_os = "android")]
+                    match &event {
+                        prism_core::events::CoreEvent::Progress(list) => {
+                            for p in list {
+                                latest_progress.insert(p.id.clone(), p.clone());
+                            }
+                            active_count = latest_progress.len();
+                            if active_count > 0
+                                && last_notif_update.elapsed() >= std::time::Duration::from_millis(850)
+                            {
+                                last_notif_update = std::time::Instant::now();
+                                if let Some(p) = latest_progress.values().next() {
+                                    let item = core.item(&p.id);
+                                    let file_name = item
+                                        .as_ref()
+                                        .map(|i| i.file_name.clone())
+                                        .filter(|n| !n.is_empty())
+                                        .unwrap_or_else(|| "Downloading…".into());
+                                    let pct = item
+                                        .as_ref()
+                                        .and_then(|i| p.size.or(i.size).filter(|&t| t > 0).map(|t| ((p.downloaded.min(t) * 100) / t) as i32))
+                                        .unwrap_or(-1);
+                                    let force_start = !service_running;
+                                    let _ = commands::sync_download_service(
+                                        commands::ServiceSyncArgs {
+                                            active: true,
+                                            item_id: Some(p.id.clone()),
+                                            file_name: Some(file_name),
+                                            percent: Some(pct),
+                                            speed_bps: Some(p.speed),
+                                            eta_secs: p.eta_secs,
+                                            status: Some(format!("{:?}", p.status)),
+                                            count: Some(active_count as u32),
+                                        },
+                                    )
+                                    .await;
+                                    let _ = force_start;
+                                    service_running = true;
+                                }
+                            }
+                        }
+                        prism_core::events::CoreEvent::Completed(item) => {
+                            latest_progress.remove(&item.id);
+                            let published = commands::publish_completed_file(
+                                app.state::<Core>(),
+                                item.path(),
+                                item.file_name.clone(),
+                                item.category.clone(),
+                            )
+                            .await
+                            .ok()
+                            .flatten();
+                            if let Some(pub_path) = published {
+                                if let Some(dir) = pub_path.parent() {
+                                    if let Ok(updated) = core.update_item(
+                                        &item.id,
+                                        prism_core::manager::ItemPatch {
+                                            save_dir: Some(dir.to_path_buf()),
+                                            ..Default::default()
+                                        },
+                                    ) {
+                                        let _ = app.emit("core", &prism_core::events::CoreEvent::ItemUpdated(updated));
+                                    }
+                                }
+                            }
+                            let final_item = core.item(&item.id).unwrap_or_else(|| item.clone());
+                            let folder = if final_item.category.is_empty() || final_item.category == "other" {
+                                "Download/Rism".to_string()
+                            } else {
+                                format!("Download/Rism/{}", final_item.category)
+                            };
+                            commands::mobile_notify_download_finished(
+                                &final_item.id,
+                                &final_item.path(),
+                                &final_item.file_name,
+                                final_item.size.unwrap_or(final_item.downloaded),
+                                &folder,
+                                false,
+                            );
+                            active_count = latest_progress.len();
+                            if active_count == 0 && service_running {
+                                service_running = false;
+                                let _ = commands::sync_download_service(
+                                    commands::ServiceSyncArgs {
+                                        active: false,
+                                        item_id: None,
+                                        file_name: None,
+                                        percent: None,
+                                        speed_bps: None,
+                                        eta_secs: None,
+                                        status: None,
+                                        count: None,
+                                    },
+                                )
+                                .await;
+                            }
+                        }
+                        prism_core::events::CoreEvent::Failed(item) => {
+                            latest_progress.remove(&item.id);
+                            commands::mobile_notify_download_finished(
+                                &item.id,
+                                &item.path(),
+                                &item.file_name,
+                                0,
+                                "Download/Rism",
+                                true,
+                            );
+                            active_count = latest_progress.len();
+                            if active_count == 0 && service_running {
+                                service_running = false;
+                                let _ = commands::sync_download_service(
+                                    commands::ServiceSyncArgs {
+                                        active: false,
+                                        item_id: None,
+                                        file_name: None,
+                                        percent: None,
+                                        speed_bps: None,
+                                        eta_secs: None,
+                                        status: None,
+                                        count: None,
+                                    },
+                                )
+                                .await;
+                            }
+                        }
+                        prism_core::events::CoreEvent::ItemUpdated(item) => {
+                            if !item.status.is_active() {
+                                latest_progress.remove(&item.id);
+                                active_count = latest_progress.len();
+                                if active_count == 0 && service_running {
+                                    service_running = false;
+                                    let _ = commands::sync_download_service(
+                                        commands::ServiceSyncArgs {
+                                            active: false,
+                                            item_id: None,
+                                            file_name: None,
+                                            percent: None,
+                                            speed_bps: None,
+                                            eta_secs: None,
+                                            status: None,
+                                            count: None,
+                                        },
+                                    )
+                                    .await;
+                                }
+                            }
+                        }
+                        prism_core::events::CoreEvent::ItemsRemoved(ids) => {
+                            for id in ids {
+                                latest_progress.remove(id);
+                            }
+                            active_count = latest_progress.len();
+                            if active_count == 0 && service_running {
+                                service_running = false;
+                                let _ = commands::sync_download_service(
+                                    commands::ServiceSyncArgs {
+                                        active: false,
+                                        item_id: None,
+                                        file_name: None,
+                                        percent: None,
+                                        speed_bps: None,
+                                        eta_secs: None,
+                                        status: None,
+                                        count: None,
+                                    },
+                                )
+                                .await;
+                            }
+                        }
+                        _ => {}
+                    }
                     let _ = app.emit("core", &event);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {

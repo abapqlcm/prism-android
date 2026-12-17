@@ -9,6 +9,7 @@ import { attempt, toast } from "../lib/ui";
 import { copyText } from "../lib/win";
 import { BottomSheet } from "./BottomSheet";
 import { useMobileUi } from "./mobileStore";
+import { openDownloadedFile } from "./openFile";
 
 export function CardActionsSheet({
   open,
@@ -69,7 +70,7 @@ export function CardActionsSheet({
             type="button"
             className="m-btn m-btn--primary m-btn--full"
             onClick={() => {
-              void attempt(api.openItem(item.id), t("Could not open the file"));
+              void openDownloadedFile(item);
               onClose();
             }}
           >

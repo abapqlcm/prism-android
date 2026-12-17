@@ -16,7 +16,8 @@ export type MobileSheet =
   | { kind: "categoryForm"; category?: Category }
   | { kind: "stats" }
   | { kind: "confirmDelete"; ids: string[]; trash: boolean }
-  | { kind: "speedLimit" };
+  | { kind: "speedLimit" }
+  | { kind: "permissionPrompt"; permission: "notifications" | "storage" | "installPackages"; itemId?: string };
 
 interface MobileUiState {
   tab: MobileTab;

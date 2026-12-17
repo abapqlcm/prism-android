@@ -1338,10 +1338,19 @@
   "This download folder is read-only on Android. Choose a writable folder in Settings.": "This download folder is read-only on Android. Choose a writable folder in Settings.",
   "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.": "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.",
   "APK": "APK",
-  "Rism": "Rism",
   "Prism could not start": "Δεν ήταν δυνατή η εκκίνηση του Rism",
   "About Prism": "Σχετικά με το Rism",
   "Prism follows your system's language unless you pick one here": "Το Rism χρησιμοποιεί τη γλώσσα του συστήματος, εκτός αν επιλέξετε άλλη εδώ",
   "When downloads finish or fail while Prism is in the background": "Όταν οι λήψεις ολοκληρώνονται ή αποτυγχάνουν ενώ το Rism είναι στο παρασκήνιο",
-  "Nothing downloading — open Prism": "Καμία λήψη σε εξέλιξη — άνοιγμα του Rism"
+  "Nothing downloading — open Prism": "Καμία λήψη σε εξέλιξη — άνοιγμα του Rism",
+  "Allow": "Να επιτρέπεται",
+  "Not now": "Όχι τώρα",
+  "Stay in the loop": "Μείνετε ενήμεροι",
+  "Live progress in your notification shade and know the moment your download finishes.": "Ζωντανή πρόοδος στις ειδοποιήσεις και άμεση ενημέρωση μόλις ολοκληρωθεί η λήψη.",
+  "Save to Download/Rism": "Αποθήκευση στο Download/Rism",
+  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Όλα τα αρχεία τακτοποιημένα στο Download/Rism, ορατά από κάθε διαχειριστή αρχείων.",
+  "One-tap APK install": "Εγκατάσταση APK με ένα άγγιγμα",
+  "Open downloaded APK files directly in the Android installer with a single tap.": "Ανοίξτε τα ληφθέντα APK απευθείας στο πρόγραμμα εγκατάστασης του Android.",
+  "Download complete: {name}": "Η λήψη ολοκληρώθηκε: {name}",
+  "Already in your downloads": "Υπάρχει ήδη στις λήψεις σας"
 }

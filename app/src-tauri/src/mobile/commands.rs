@@ -37,30 +37,21 @@ pub(crate) fn android_files_dir() -> PathBuf {
 /// Validates that `dir` is an absolute writable directory, returning a user-facing message on failure.
 fn validate_writable_dir(dir: &std::path::Path) -> Result<PathBuf, String> {
     if dir.as_os_str().is_empty() || !dir.is_absolute() {
-        return Err("Download folder must be an absolute path. Choose a folder in Settings.".into());
+        return Err("Download folder must be an absolute path.".into());
     }
+    if std::fs::create_dir_all(dir).is_ok() {
+        return Ok(dir.to_path_buf());
+    }
+    // Android 11+ scoped storage: /storage/emulated/0/Download may not be mkdir-able directly until
+    // All Files Access is granted; the engine then stages in app storage and publishes via MediaStore.
     #[cfg(target_os = "android")]
     {
-        std::fs::create_dir_all(dir).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(30) {
-                "Storage permission is required to write to this folder.".to_string()
-            } else {
-                format!("Could not write to this download folder ({e}).")
-            }
-        })?;
-        Ok(dir.to_path_buf())
+        let norm = dir.to_string_lossy().trim_end_matches(['/', '\\']).to_string();
+        if norm.ends_with("/Download/Rism") || norm.contains("/Download/Rism/") {
+            return Ok(dir.to_path_buf());
+        }
     }
-    #[cfg(not(target_os = "android"))]
-    {
-        std::fs::create_dir_all(dir).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(30) {
-                "Storage permission is required to write to this folder. Choose another folder in Settings.".to_string()
-            } else {
-                format!("Could not write to this download folder ({e}). Choose another folder in Settings.")
-            }
-        })?;
-        Ok(dir.to_path_buf())
-    }
+    Err("Could not access this download folder. Allow storage access, or keep Download/Rism.".into())
 }
 
 /// Resolves a guaranteed-writable absolute default download directory on Android and creates it.
@@ -87,17 +78,34 @@ pub(crate) fn ensure_writable_download_dir(app: &AppHandle) -> PathBuf {
     fallback
 }
 
-/// Auto-repairs a stale relative or unwritable `default_dir` (e.g. `.` persisted by an older
-/// build) before capturing or starting downloads so category subfolders are always absolute.
+/// `true` when `dir` is writable on disk right now (direct file access, not MediaStore-only).
+pub(crate) fn is_download_dir_directly_writable(dir: &std::path::Path) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        if dir.as_os_str().is_empty() || !dir.is_absolute() {
+            return false;
+        }
+        let norm = dir.to_string_lossy().trim_end_matches(['/', '\\']).to_string();
+        if norm.ends_with("/Download/Rism") || norm.contains("/Download/Rism/") {
+            return android_jni::is_direct_download_writable();
+        }
+    }
+    std::fs::create_dir_all(dir).is_ok()
+}
+
+/// Single canonical download root: /storage/emulated/0/Download/Rism. Migrates older relative,
+/// Documents/Rism, or split app-external paths, and pre-creates category subfolders when writable.
 fn ensure_core_download_dir(core: &Core) {
     let current = core.settings().downloads.default_dir;
     let current_str = current.to_string_lossy();
     let norm = current_str.trim_end_matches(['/', '\\']);
-    let stale = norm.ends_with("/Download/Rism")
+    let stale = norm.ends_with("/Documents/Rism")
+        || norm.ends_with("/Documents/Prism")
         || norm.ends_with("/Download/Prism")
         || norm.ends_with("/files/Download")
-        || norm.ends_with("/files/Downloads");
-    let needs_fix = !current.is_absolute() || stale || std::fs::create_dir_all(&current).is_err();
+        || norm.ends_with("/files/Downloads")
+        || norm.ends_with("/files/Rism");
+    let needs_fix = !current.is_absolute() || stale;
     if needs_fix {
         let fallback = android_default_dir();
         if fallback.is_absolute() {
@@ -112,6 +120,14 @@ fn ensure_core_download_dir(core: &Core) {
                 let _ = core.update_settings(&serde_json::json!({
                     "downloads": { "defaultDir": fallback.to_string_lossy() }
                 }));
+            }
+        }
+    }
+    let base = core.settings().downloads.default_dir;
+    if is_download_dir_directly_writable(&base) {
+        for cat in &core.bootstrap().categories {
+            if cat.id != "other" {
+                let _ = std::fs::create_dir_all(base.join(&cat.name));
             }
         }
     }
@@ -218,21 +234,15 @@ pub async fn confirm_capture(
     let mut decision = decision;
     if let Some(dir) = &decision.save_dir {
         let norm = dir.to_string_lossy().trim_end_matches(['/', '\\']).to_string();
-        if norm.ends_with("/Download/Rism") || norm.ends_with("/Download/Prism") {
-            let base = core.settings().downloads.default_dir;
-            let suffix = if norm.ends_with("/Download/Rism") {
-                "Rism"
-            } else {
-                "Prism"
-            };
-            if let Some(prefix) = norm.strip_suffix(&format!("/Download/{suffix}")) {
-                let fixed = PathBuf::from(format!("{prefix}/{suffix}"));
-                decision.save_dir = Some(if fixed.is_absolute() {
-                    fixed
-                } else {
-                    base
-                });
+        let stale_suffix = ["/Documents/Rism", "/Documents/Prism", "/Download/Prism", "/files/Rism", "/files/Download"]
+            .into_iter()
+            .find(|s| norm.ends_with(s));
+        if let Some(suffix) = stale_suffix {
+            if let Some(prefix) = norm.strip_suffix(suffix) {
+                decision.save_dir = Some(PathBuf::from(format!("{prefix}/Download/Rism")));
             }
+        } else if norm.contains("/Android/data/") {
+            decision.save_dir = Some(PathBuf::from("/storage/emulated/0/Download/Rism"));
         }
     }
     core.confirm_capture(decision).map_err(err)
@@ -481,26 +491,23 @@ pub async fn item_details(core: State<'_, Core>, id: String) -> CmdResult<Option
     Ok(core.item_details(&id))
 }
 
-/// The opener plugin opens files and folders through the OS (SAF view intents on Android).
+/// Opens a completed file with a FileProvider `content://` URI and the right MIME type through
+/// the app's own JNI bridge (tauri-plugin-opener cannot deserialize a string on Android).
 #[tauri::command]
-pub async fn open_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
+pub async fn open_item(core: State<'_, Core>, id: String) -> CmdResult<()> {
     let item = core.item(&id).ok_or("unknown item")?;
-    app.opener()
-        .open_path(item.path().to_string_lossy(), None::<&str>)
-        .map_err(err)
+    open_path_native(&item.path()).await
 }
 
 #[tauri::command]
-pub async fn reveal_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
+pub async fn reveal_item(core: State<'_, Core>, id: String) -> CmdResult<()> {
     let item = core.item(&id).ok_or("unknown item")?;
     std::fs::create_dir_all(&item.save_dir).ok();
-    app.opener()
-        .open_path(item.save_dir.to_string_lossy(), None::<&str>)
-        .map_err(err)
+    open_folder_native(&item.save_dir).await
 }
 
 #[tauri::command]
-pub async fn extract_item(core: State<'_, Core>, app: AppHandle, id: String) -> CmdResult<()> {
+pub async fn extract_item(core: State<'_, Core>, id: String) -> CmdResult<()> {
     let item = core.item(&id).ok_or("unknown item")?;
     if item.status != Status::Completed
         || !item
@@ -515,19 +522,19 @@ pub async fn extract_item(core: State<'_, Core>, app: AppHandle, id: String) -> 
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{e:#}"))?;
-    app.opener()
-        .open_path(dir.to_string_lossy(), None::<&str>)
-        .map_err(err)
+    open_folder_native(&dir).await
 }
 
 #[tauri::command]
-pub async fn open_path(app: AppHandle, path: PathBuf) -> CmdResult<()> {
+pub async fn open_path(path: PathBuf) -> CmdResult<()> {
     if !path.exists() {
         std::fs::create_dir_all(&path).map_err(err)?;
     }
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(err)
+    if path.is_dir() {
+        open_folder_native(&path).await
+    } else {
+        open_path_native(&path).await
+    }
 }
 
 // ----- queues & categories -------------------------------------------------------------------
@@ -889,29 +896,25 @@ pub async fn open_tools(_request: serde_json::Value) -> CmdResult<()> {
 }
 
 #[tauri::command]
-pub async fn open_file(app: AppHandle, path: PathBuf) -> CmdResult<()> {
+pub async fn open_file(path: PathBuf) -> CmdResult<()> {
     if !path.is_file() {
-        return Err("The file isn't there any more".into());
+        return Err("not_found".into());
     }
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(err)
+    open_path_native(&path).await
 }
 
 /// Show a file in its folder; Android has no file manager reveal, so open the parent.
 #[tauri::command]
-pub async fn reveal_path(app: AppHandle, path: PathBuf) -> CmdResult<()> {
+pub async fn reveal_path(path: PathBuf) -> CmdResult<()> {
     let dir = if path.is_dir() {
         path
     } else {
         path.parent()
             .filter(|d| d.is_dir())
-            .ok_or("The folder isn't there any more")?
+            .ok_or("not_found")?
             .to_path_buf()
     };
-    app.opener()
-        .open_path(dir.to_string_lossy(), None::<&str>)
-        .map_err(err)
+    open_folder_native(&dir).await
 }
 
 #[tauri::command]
@@ -1073,6 +1076,307 @@ pub async fn data_dir(core: State<'_, Core>) -> CmdResult<PathBuf> {
     Ok(core.data_dir().to_path_buf())
 }
 
+// ----- Android native file open, MediaStore publish, permissions, haptics & foreground service --
+
+fn mime_for_path(path: &std::path::Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "apk" => "application/vnd.android.package-archive",
+        "pdf" => "application/pdf",
+        "mp4" | "m4v" => "video/mp4",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "avi" => "video/x-msvideo",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "flac" => "audio/flac",
+        "wav" => "audio/wav",
+        "ogg" | "opus" => "audio/ogg",
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "txt" | "md" | "log" => "text/plain",
+        "json" => "application/json",
+        "html" | "htm" => "text/html",
+        "zip" => "application/zip",
+        "rar" => "application/vnd.rar",
+        "7z" => "application/x-7z-compressed",
+        "tar" => "application/x-tar",
+        "gz" => "application/gzip",
+        "epub" => "application/epub+zip",
+        _ => "*/*",
+    }
+}
+
+async fn open_path_native(path: &std::path::Path) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        let path_str = path.to_string_lossy().to_string();
+        let mime = mime_for_path(path).to_string();
+        let status = tauri::async_runtime::spawn_blocking(move || {
+            android_jni::open_file(&path_str, &mime)
+        })
+        .await
+        .unwrap_or_else(|_| "error".to_string());
+        match status.as_str() {
+            "ok" => Ok(()),
+            "needs_install_permission" => Err("needs_install_permission".into()),
+            "not_found" => Err("not_found".into()),
+            "no_app" => Err("no_app".into()),
+            _ => Err("open_failed".into()),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = path;
+        Err("open_failed".into())
+    }
+}
+
+async fn open_folder_native(dir: &std::path::Path) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        let dir_str = dir.to_string_lossy().to_string();
+        let status = tauri::async_runtime::spawn_blocking(move || {
+            android_jni::open_folder(&dir_str)
+        })
+        .await
+        .unwrap_or_else(|_| "error".to_string());
+        match status.as_str() {
+            "ok" => Ok(()),
+            "no_app" => Err("no_app".into()),
+            _ => Err("open_failed".into()),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = dir;
+        Err("open_failed".into())
+    }
+}
+
+fn category_folder_name(core: &Core, category_id: &str) -> String {
+    if category_id.is_empty() || category_id == "other" {
+        return String::new();
+    }
+    core.bootstrap()
+        .categories
+        .into_iter()
+        .find(|c| c.id == category_id)
+        .map(|c| c.name)
+        .unwrap_or_else(|| category_id.to_string())
+}
+
+fn format_speed_compact(bps: u64) -> String {
+    if bps == 0 {
+        return String::new();
+    }
+    const UNITS: [&str; 5] = ["B/s", "KB/s", "MB/s", "GB/s", "TB/s"];
+    let mut v = bps as f64;
+    let mut idx = 0usize;
+    while v >= 1024.0 && idx + 1 < UNITS.len() {
+        v /= 1024.0;
+        idx += 1;
+    }
+    if idx == 0 {
+        format!("{} {}", v.round() as u64, UNITS[0])
+    } else if v >= 100.0 {
+        format!("{:.0} {}", v, UNITS[idx])
+    } else {
+        format!("{:.1} {}", v, UNITS[idx])
+    }
+}
+
+fn format_eta_compact(secs: u64) -> String {
+    if secs == 0 {
+        return String::new();
+    }
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m {:02}s", secs / 60, secs % 60)
+    } else {
+        format!("{}h {:02}m", secs / 3600, (secs % 3600) / 60)
+    }
+}
+
+/// Publishes a staged completed file into public /storage/emulated/0/Download/Rism/<Category>/
+/// (direct or MediaStore Downloads) when scoped storage prevented writing there directly.
+#[tauri::command]
+pub async fn publish_completed_file(
+    core: State<'_, Core>,
+    path: PathBuf,
+    file_name: String,
+    category: String,
+) -> CmdResult<Option<PathBuf>> {
+    #[cfg(target_os = "android")]
+    {
+        if path.is_file() {
+            if is_download_dir_directly_writable(&path) {
+                return Ok(None);
+            }
+        }
+        let cat_dir = category_folder_name(&core, &category);
+        let src = path.to_string_lossy().to_string();
+        let mime = mime_for_path(&path).to_string();
+        let published = tauri::async_runtime::spawn_blocking(move || {
+            android_jni::publish_to_downloads(&src, &file_name, &cat_dir, &mime)
+        })
+        .await
+        .ok()
+        .filter(|p| !p.is_empty() && PathBuf::from(p) != path)
+        .map(PathBuf::from);
+        Ok(published)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (core, path, file_name, category);
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+pub async fn get_permission_states() -> CmdResult<serde_json::Value> {
+    #[cfg(target_os = "android")]
+    {
+        let raw = tauri::async_runtime::spawn_blocking(android_jni::get_permission_states)
+            .await
+            .unwrap_or_else(|_| "{}".to_string());
+        Ok(serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({})))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(serde_json::json!({
+            "sdkInt": 35,
+            "notifications": true,
+            "storage": true,
+            "installPackages": true
+        }))
+    }
+}
+
+#[tauri::command]
+pub async fn request_android_permission(permission: String) -> CmdResult<bool> {
+    #[cfg(target_os = "android")]
+    {
+        let granted = tauri::async_runtime::spawn_blocking(move || {
+            android_jni::request_permission(&permission)
+        })
+        .await
+        .unwrap_or(false);
+        Ok(granted)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = permission;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub async fn open_app_settings() -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = tauri::async_runtime::spawn_blocking(android_jni::open_app_settings).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn vibrate_haptic(style: String) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = tauri::async_runtime::spawn_blocking(move || android_jni::vibrate_haptic(&style)).await;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = style;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceSyncArgs {
+    pub active: bool,
+    pub item_id: Option<String>,
+    pub file_name: Option<String>,
+    pub percent: Option<i32>,
+    pub speed_bps: Option<u64>,
+    pub eta_secs: Option<u64>,
+    pub status: Option<String>,
+    pub count: Option<u32>,
+}
+
+#[tauri::command]
+pub async fn sync_download_service(args: ServiceSyncArgs) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        if args.active {
+            let payload = serde_json::json!({
+                "id": args.item_id.unwrap_or_default(),
+                "fileName": args.file_name.unwrap_or_else(|| "Downloading…".into()),
+                "percent": args.percent.unwrap_or(-1),
+                "speed": args.speed_bps.map(format_speed_compact).unwrap_or_default(),
+                "eta": args.eta_secs.map(format_eta_compact).unwrap_or_default(),
+                "status": args.status.unwrap_or_else(|| "Downloading".into()),
+                "count": args.count.unwrap_or(1),
+            })
+            .to_string();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                android_jni::sync_download_service(true, &payload, false)
+            })
+            .await;
+        } else {
+            let _ = tauri::async_runtime::spawn_blocking(|| {
+                android_jni::sync_download_service(false, "", false)
+            })
+            .await;
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = args;
+    }
+    Ok(())
+}
+
+/// Posts a high-priority completion/failure notification that opens the downloaded file on tap.
+pub(crate) fn notify_download_finished(
+    id: &str,
+    path: &std::path::Path,
+    file_name: &str,
+    size_bytes: u64,
+    folder_label: &str,
+    failed: bool,
+) {
+    #[cfg(target_os = "android")]
+    {
+        let payload = serde_json::json!({
+            "id": id,
+            "path": path.to_string_lossy(),
+            "fileName": file_name,
+            "size": if size_bytes > 0 { format_speed_compact(size_bytes).replace("/s", "") } else { String::new() },
+            "folder": folder_label,
+            "failed": failed,
+        })
+        .to_string();
+        tauri::async_runtime::spawn_blocking(move || {
+            android_jni::notify_download_complete(&payload);
+        });
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (id, path, file_name, size_bytes, folder_label, failed);
+    }
+}
+
 // ----- helpers -------------------------------------------------------------------------------
 
 fn now_ms() -> i64 {
@@ -1109,9 +1413,58 @@ pub async fn take_pending_share() -> CmdResult<Option<String>> {
     }
 }
 
+/// Re-exported command entrypoints with #[tauri::command] directly on them for generate_handler!.
+#[tauri::command]
+pub async fn mobile_publish_completed_file(
+    core: State<'_, Core>,
+    path: PathBuf,
+    file_name: String,
+    category: String,
+) -> CmdResult<Option<PathBuf>> {
+    publish_completed_file(core, path, file_name, category).await
+}
+
+#[tauri::command]
+pub async fn mobile_get_permission_states() -> CmdResult<serde_json::Value> {
+    get_permission_states().await
+}
+
+#[tauri::command]
+pub async fn mobile_request_android_permission(permission: String) -> CmdResult<bool> {
+    request_android_permission(permission).await
+}
+
+#[tauri::command]
+pub async fn mobile_open_app_settings() -> CmdResult<()> {
+    open_app_settings().await
+}
+
+#[tauri::command]
+pub async fn mobile_vibrate_haptic(style: String) -> CmdResult<()> {
+    vibrate_haptic(style).await
+}
+
+#[tauri::command]
+pub async fn mobile_sync_download_service(args: ServiceSyncArgs) -> CmdResult<()> {
+    sync_download_service(args).await
+}
+
+pub(crate) fn mobile_notify_download_finished(
+    id: &str,
+    path: &std::path::Path,
+    file_name: &str,
+    size_bytes: u64,
+    folder_label: &str,
+    failed: bool,
+) {
+    notify_download_finished(id, path, file_name, size_bytes, folder_label, failed);
+}
 
 #[cfg(target_os = "android")]
 mod android_jni {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static FG_SERVICE_ACTIVE: AtomicBool = AtomicBool::new(false);
     use jni::objects::{JObject, JString, JValue};
 
     fn with_env<T>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &JObject<'_>) -> Option<T>) -> Option<T> {
@@ -1280,6 +1633,165 @@ mod android_jni {
                 .z()
                 .ok()?;
             Some(val)
+        })
+        .unwrap_or(false)
+    }
+
+    fn call_static_string_with_str(
+        env: &mut jni::JNIEnv<'_>,
+        ctx: &JObject<'_>,
+        method: &str,
+        sig: &str,
+        arg: &str,
+    ) -> Option<String> {
+        let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+        let jarg = env.new_string(arg).ok()?;
+        let val = env
+            .call_static_method(cls, method, sig, &[JValue::Object(&jarg)])
+            .ok()?;
+        let obj = val.l().ok()?;
+        if obj.is_null() {
+            return None;
+        }
+        let jstr = JString::from(obj);
+        env.get_string(&jstr).ok().map(|s| s.to_string_lossy().to_string())
+    }
+
+    fn call_static_string_with_strings(
+        env: &mut jni::JNIEnv<'_>,
+        ctx: &JObject<'_>,
+        method: &str,
+        args: &[&str],
+    ) -> Option<String> {
+        let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+        let mut jstrings = Vec::with_capacity(args.len());
+        for a in args {
+            jstrings.push(env.new_string(*a).ok()?);
+        }
+        let vals: Vec<JValue<'_, '_>> = jstrings.iter().map(|s| JValue::Object(s)).collect();
+        let val = env.call_static_method(cls, method, "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", &vals).ok()?;
+        let obj = val.l().ok()?;
+        if obj.is_null() {
+            return None;
+        }
+        let jstr = JString::from(obj);
+        env.get_string(&jstr).ok().map(|s| s.to_string_lossy().to_string())
+    }
+
+    pub fn is_direct_download_writable() -> bool {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+            env.call_static_method(cls, "isDirectDownloadWritable", "()Z", &[]).ok()?.z().ok()
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn publish_to_downloads(staging_path: &str, file_name: &str, category: &str, mime: &str) -> String {
+        with_env(|env, ctx| {
+            call_static_string_with_strings(env, ctx, "publishToDownloads", &[staging_path, file_name, category, mime])
+        })
+        .unwrap_or_else(|| staging_path.to_string())
+    }
+
+    pub fn open_file(path: &str, mime: &str) -> String {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+            let jpath = env.new_string(path).ok()?;
+            let jmime = env.new_string(mime).ok()?;
+            let val = env
+                .call_static_method(
+                    cls,
+                    "openFile",
+                    "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                    &[JValue::Object(&jpath), JValue::Object(&jmime)],
+                )
+                .ok()?;
+            let obj = val.l().ok()?;
+            if obj.is_null() {
+                return None;
+            }
+            let jstr = JString::from(obj);
+            env.get_string(&jstr).ok().map(|s| s.to_string_lossy().to_string())
+        })
+        .unwrap_or_else(|| "error".to_string())
+    }
+
+    pub fn open_folder(path: &str) -> String {
+        with_env(|env, ctx| call_static_string_with_str(env, ctx, "openFolder", "(Ljava/lang/String;)Ljava/lang/String;", path))
+            .unwrap_or_else(|| "error".to_string())
+    }
+
+    pub fn get_permission_states() -> String {
+        with_env(|env, ctx| call_static_string(env, ctx, "getPermissionStates"))
+            .unwrap_or_else(|| "{}".to_string())
+    }
+
+    pub fn request_permission(perm: &str) -> bool {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+            let jperm = env.new_string(perm).ok()?;
+            env.call_static_method(cls, "requestPermission", "(Ljava/lang/String;)Z", &[JValue::Object(&jperm)])
+                .ok()?
+                .z()
+                .ok()
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn open_app_settings() -> bool {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+            env.call_static_method(cls, "openAppSettings", "()Z", &[]).ok()?.z().ok()
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn vibrate_haptic(style: &str) -> bool {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+            let jstyle = env.new_string(style).ok()?;
+            env.call_static_method(cls, "vibrateHaptic", "(Ljava/lang/String;)Z", &[JValue::Object(&jstyle)])
+                .ok()?
+                .z()
+                .ok()
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn sync_download_service(active: bool, payload_json: &str, force_start: bool) -> bool {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+            if !active {
+                FG_SERVICE_ACTIVE.store(false, Ordering::Release);
+                return env.call_static_method(cls, "stopDownloadService", "()Z", &[]).ok()?.z().ok();
+            }
+            let jpayload = env.new_string(payload_json).ok()?;
+            let method = if force_start || !FG_SERVICE_ACTIVE.swap(true, Ordering::AcqRel) {
+                "startDownloadService"
+            } else {
+                "updateDownloadService"
+            };
+            let ok = env
+                .call_static_method(cls, method, "(Ljava/lang/String;)Z", &[JValue::Object(&jpayload)])
+                .ok()?
+                .z()
+                .ok()?;
+            if !ok {
+                FG_SERVICE_ACTIVE.store(false, Ordering::Release);
+            }
+            Some(ok)
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn notify_download_complete(payload_json: &str) -> bool {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "app.rism.manager.MainActivity")?;
+            let jpayload = env.new_string(payload_json).ok()?;
+            env.call_static_method(cls, "notifyDownloadComplete", "(Ljava/lang/String;)Z", &[JValue::Object(&jpayload)])
+                .ok()?
+                .z()
+                .ok()
         })
         .unwrap_or(false)
     }

@@ -1,10 +1,12 @@
-// Shared mobile UI primitives: switch, progress bar, file tile, empty state, skeleton.
+// Shared mobile UI primitives: switch, progress bar, smooth numeric tickers, file tile, empty state, completion check.
 
-import { memo, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { motion } from "motion/react";
 import { Icon } from "../design/icons";
 import type { IconName } from "../design/icons/names";
-import { formatClock } from "../lib/format";
+import { formatClock, formatSpeed } from "../lib/format";
 import { fileVisual, type ProgressState } from "../lib/present";
+import { useApp } from "../lib/store";
 import type { DownloadItem } from "../lib/types";
 
 export function MobileSwitch({
@@ -36,6 +38,55 @@ export function MobileSwitch({
   );
 }
 
+/** Smooth eased numeric ticker for speed and percentage without digit jitter (tabular figures). */
+export function AnimatedNumber({
+  value,
+  format,
+  className,
+}: {
+  value: number;
+  format: (n: number) => string;
+  className?: string;
+}) {
+  const reduced = useApp((s) => s.settings?.appearance.motion === "reduced");
+  const [shown, setShown] = useState(value);
+  const currentRef = useRef(value);
+
+  useEffect(() => {
+    if (reduced || !Number.isFinite(value)) {
+      currentRef.current = value;
+      setShown(value);
+      return;
+    }
+    const startVal = currentRef.current;
+    const delta = value - startVal;
+    if (Math.abs(delta) < 0.001) return;
+    const startTs = performance.now();
+    const duration = 260;
+    let raf = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTs) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = startVal + delta * eased;
+      currentRef.current = next;
+      setShown(next);
+      if (t < 1) raf = requestAnimationFrame(step);
+      else {
+        currentRef.current = value;
+        setShown(value);
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, reduced]);
+
+  return <span className={className}>{format(shown)}</span>;
+}
+
+export function AnimatedSpeed({ bps, className }: { bps: number; className?: string }) {
+  return <AnimatedNumber value={Math.max(0, bps)} format={(n) => formatSpeed(Math.round(n))} className={className} />;
+}
+
 export const MobileProgressBar = memo(function MobileProgressBar({
   fraction,
   state,
@@ -59,10 +110,39 @@ export const MobileProgressBar = memo(function MobileProgressBar({
       <div
         className="m-bar__fill"
         style={indeterminate ? undefined : { transform: `scaleX(${clamped})` }}
-      />
+      >
+        {state === "active" && !indeterminate ? <span className="m-bar__glow" aria-hidden="true" /> : null}
+      </div>
     </div>
   );
 });
+
+/** Satisfying animated checkmark draw-on + subtle glow pulse burst for completed downloads. */
+export function CompletionCheck({ size = 44 }: { size?: number }) {
+  return (
+    <motion.span
+      className="m-done-burst"
+      style={{ width: size, height: size }}
+      initial={{ scale: 0.72, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ type: "spring", stiffness: 420, damping: 22 }}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 44 44" width={size} height={size}>
+        <circle className="m-done-burst__ring" cx="22" cy="22" r="19" />
+        <path
+          className="m-done-burst__check"
+          d="M13.5 22.8 L19.4 28.5 L31 16.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </motion.span>
+  );
+}
 
 export const MobileFileTile = memo(function MobileFileTile({
   item,
@@ -116,7 +196,7 @@ export const MobileFileTile = memo(function MobileFileTile({
 });
 
 export function MobileEmptyState({
-  icon,
+  icon: _icon,
   title,
   description,
   actionLabel,
@@ -132,8 +212,9 @@ export function MobileEmptyState({
 }) {
   return (
     <div className="m-empty">
-      <div className="m-empty__art">
-        <Icon name={icon} size={38} strokeWidth={1.6} />
+      <div className="m-empty__art m-empty__art--crystal">
+        <span className="m-empty__aura" aria-hidden="true" />
+        <img src="/rism-logo.png" alt="Rism" className="m-empty__logo" width={76} height={76} />
       </div>
       <div className="m-empty__title">{title}</div>
       <div className="m-empty__desc">{description}</div>

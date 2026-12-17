@@ -159,12 +159,52 @@ export function toast(title: string, opts: { kind?: ToastKind; body?: string; ac
   return id;
 }
 
-/** Run a backend call; failures become an error toast instead of an unhandled rejection. */
+/** Sanitizes raw Rust, JNI, or Java deserialization errors into short, human-friendly copy. */
+export function humanizeError(raw: unknown, fallback: string): string {
+  const msg = raw instanceof Error ? raw.message : typeof raw === "string" ? raw : "";
+  const trimmed = msg.trim();
+  if (!trimmed) return fallback;
+  const low = trimmed.toLowerCase();
+  if (trimmed === "needs_install_permission") {
+    return "Allow Rism to install apps so you can open this APK directly.";
+  }
+  if (trimmed === "not_found" || low.includes("isn't there any more") || low.includes("enoent")) {
+    return "File not found on device.";
+  }
+  if (trimmed === "no_app" || low.includes("activitynotfound")) {
+    return "No app found to open this file type.";
+  }
+  if (trimmed === "open_failed") {
+    return "Could not open this file.";
+  }
+  if (
+    low.includes("cannot construct instance") ||
+    low.includes("openargs") ||
+    low.includes("deserializ") ||
+    low.includes("jni") ||
+    low.includes("java.") ||
+    low.includes("kotlin.") ||
+    low.includes("app.tauri.") ||
+    low.includes("panicked") ||
+    low.includes("os error")
+  ) {
+    return fallback;
+  }
+  // Keep short human sentences intact; hide overly technical stack traces.
+  if (trimmed.length > 140) return fallback;
+  return trimmed;
+}
+
+/** Run a backend call; failures become a clean human error toast instead of an unhandled rejection. */
 export async function attempt<T>(p: Promise<T>, failTitle = t("Something went wrong")): Promise<T | undefined> {
   try {
     return await p;
   } catch (e) {
-    toast(failTitle, { kind: "error", body: e instanceof Error ? e.message : String(e) });
+    const clean = humanizeError(e, failTitle);
+    toast(clean === failTitle ? failTitle : failTitle, {
+      kind: "error",
+      body: clean === failTitle ? undefined : clean,
+    });
     return undefined;
   }
 }

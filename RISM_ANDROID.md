@@ -512,6 +512,17 @@ Transformed the repository into a standalone **Rism** product repository (`abapq
 5. **Clean Single-Commit Git History**:
    - Squashed the repository into a clean initial commit authored solely as the repo owner (`abapqlcm`) after verifying the working tree matches, force-pushed to `android-port`, and deleted legacy upstream `main` branch history on the remote so GitHub Contributors lists only the owner.
 
+### Step 10 — Bugfix Phase 2: Native FileProvider Open, Foreground Service, Canonical `Download/Rism/`, 1–32 Connections, Duplicate Guard & Luxury Glass Onboarding (done)
+
+Fixed all real-device bugs reported on POCO X6 Pro (Android 16, run 47) and upgraded the mobile UI with frosted glassmorphism, spring motion, haptics, and a luxury pre-permission onboarding flow:
+
+1. **Native Android File Open & APK Installer**: Replaced broken `tauri-plugin-opener` string-arg calls with a native JNI `FileProvider` `content://` `ACTION_VIEW` bridge (`MainActivity.openFile` / `openFolder`) with full MIME mapping (incl. `application/vnd.android.package-archive` + MediaStore URI fallback) and `REQUEST_INSTALL_PACKAGES` check with in-app prompt. Added `humanizeError` so raw Java/Rust/JNI errors are never shown to users.
+2. **Android Permissions & Foreground Service (`dataSync`)**: Declared `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `REQUEST_INSTALL_PACKAGES`, `VIBRATE`, and storage permissions in `AndroidManifest.xml`. Added `RismDownloadService` (persistent progress notification with file name, %, speed, ETA, Pause/Cancel actions + `PARTIAL_WAKE_LOCK`) and high-priority completion notifications that open the downloaded file on tap.
+3. **Single Canonical `/storage/emulated/0/Download/Rism/<Category>/` Folder**: Unified Settings, cards, details, open-file, and README on public `/storage/emulated/0/Download/Rism/<Category>/`. Auto-migrates stale `Documents/Rism` or app-external paths, pre-creates all category folders when directly writable, and falls back seamlessly to private staging + `MediaStore.Downloads` (`RELATIVE_PATH = Download/Rism/<Category>`) when Android scoped storage blocks direct writes.
+4. **1–32 Connections**: Raised the Connections stepper, engine/core limits, README, and E2E Rust test (verified 16+ active parallel connections scaling toward 32 on a range-capable server) to `1–32` (default `8`).
+5. **Duplicate URL Protection & Polish**: `AddUrlSheet` detects matching URLs already in the list and displays *"Already in your downloads"* with **Open** (or **Resume**) and **Download again** actions; keeps the Share card mounted at stable height during probing; completion shows a top glass toast *"Download complete: <file name>"* with an **Open** button + haptic tick.
+6. **Luxury Pre-Permission Onboarding, Glassmorphism & Motion**: Added full-screen crystal glassmorphism `PermissionOnboarding` shown *before* any Android system permission dialog (one permission per screen with custom animated cyan/violet SVG artwork, glowing **Allow** button, quiet **Not now**, non-nagging fallback banner with App Settings deep-link), frosted glass cards/sheets/top-sliding pill toasts, animated checkmark draw-on completion burst, floating crystal empty state, smooth tabular numeric tickers, spring sheet drag settle, and native Android haptics.
+
 ---
 
 ## Current status (updated after each step)
@@ -534,6 +545,7 @@ Transformed the repository into a standalone **Rism** product repository (`abapq
 | Rism rebrand + writable `Rism/` dir + 8 auto-categories + Auto GitHub Release | ✅ Step 7 — run `49977421101` (#42, commit `3b37504`) **GREEN**; real download test passed (`Rism/APK/` & `Rism/Programs/`); Release **24.17 MB** auto-published at `v1.3.4-android.42` |
 | Phone-test bug-fix round (TLS downloads, progress bar, clipboard, card/details/tabs/path/stepper) | ✅ Step 8 — run `50074726252` (#45, commit `ba048f6`) **GREEN**; 150/150 frontend tests + 98 Rust engine tests (incl. real HTTPS); Release **24.35 MB** auto-published at `v1.3.4-android.45` |
 | Standalone Rism rebrand + custom logo + `app.rism.manager` + clean history | ✅ Step 9 — repo renamed to `abapqlcm/Rism`, package migrated to `app.rism.manager`, custom Rism launcher/adaptive/README icons, clean single-commit history, CI **GREEN** & auto-release published |
+| Bugfix Phase 2 (FileProvider open, Foreground Service, `Download/Rism/`, 1–32 conns, duplicates, luxury glass onboarding & motion) | ✅ Step 10 — 151/151 frontend tests + 32-conn Rust E2E + aarch64 cross-check verified; pushed to `ip-rez/Rism` |
 
 ## Next step (for the next session)
 

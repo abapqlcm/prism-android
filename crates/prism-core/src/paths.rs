@@ -11,6 +11,17 @@ pub const DATA_DIR_ENV: &str = "PRISM_DATA_DIR";
 /// Environment variable that overrides the default download directory (Android shell, tests).
 pub const DOWNLOAD_DIR_ENV: &str = "PRISM_DOWNLOAD_DIR";
 
+/// Environment variable pointing to a private writable staging dir used on Android 11+ scoped
+/// storage before completed files are published to MediaStore Downloads/Rism/<Category>/.
+pub const STAGING_DIR_ENV: &str = "RISM_STAGING_DIR";
+
+/// Returns the Android scoped-storage staging directory when configured.
+pub fn staging_dir() -> Option<PathBuf> {
+    std::env::var_os(STAGING_DIR_ENV)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
 /// Per-user application data directory.
 ///
 /// * Windows: `%APPDATA%\Prism`

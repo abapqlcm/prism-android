@@ -1,9 +1,9 @@
-// Single-column Android download card with live progress, quick action, and swipe gestures.
+// Single-column Android download card with glassmorphism, smooth tickers, completion burst, direct actions & swipe gestures.
 
 import { memo } from "react";
 import { motion } from "motion/react";
 import { Icon } from "../design/icons";
-import { formatDuration, formatSpeed, hostOf } from "../lib/format";
+import { formatDuration, hostOf } from "../lib/format";
 import { t } from "../lib/i18n";
 import {
   bytesLine,
@@ -16,7 +16,14 @@ import {
 } from "../lib/present";
 import { isActive } from "../lib/store";
 import type { Category, DownloadItem, Progress } from "../lib/types";
-import { MobileFileTile, MobileProgressBar } from "./MobilePrimitives";
+import { haptic } from "./haptics";
+import {
+  AnimatedNumber,
+  AnimatedSpeed,
+  CompletionCheck,
+  MobileFileTile,
+  MobileProgressBar,
+} from "./MobilePrimitives";
 import { friendlyDownloadError } from "./storageErrors";
 import { SwipeableCard, swipeLabels } from "./SwipeableCard";
 
@@ -54,12 +61,11 @@ export const DownloadCard = memo(function DownloadCard({
   const { fraction, pct } = progressOf(item, progress);
   const speed = progress?.speed ?? 0;
   const eta = progress?.etaSecs ?? null;
-  const conns = progress?.connections ?? item.connections;
+  const conns = progress?.connections ?? 0;
   const host = hostOf(item.finalUrl || item.url);
   const subMeta = metaLine(item, categories);
   const swipe = swipeLabels(inTrash, pausable, completed);
 
-  // Live ETA fallback when total & speed are known before the next 250ms tick.
   const effectiveEta =
     eta != null && eta > 0
       ? eta
@@ -93,15 +99,10 @@ export const DownloadCard = memo(function DownloadCard({
           : "";
 
   const handleQuickAction = () => {
-    if (inTrash) {
-      actions.onRestore(item);
-    } else if (pausable) {
-      actions.onToggleRun(item);
-    } else if (resumable) {
-      actions.onToggleRun(item);
-    } else if (completed) {
-      actions.onOpenFile(item);
-    }
+    haptic("light");
+    if (inTrash) actions.onRestore(item);
+    else if (pausable || resumable) actions.onToggleRun(item);
+    else if (completed) actions.onOpenFile(item);
   };
 
   const quickIcon = inTrash
@@ -127,7 +128,23 @@ export const DownloadCard = memo(function DownloadCard({
   const cardBody = (
     <div className={`m-card ${cardStateClass}`} onClick={() => actions.onOpenDetails(item)}>
       <div className="m-card__head">
-        <MobileFileTile item={item} />
+        {completed ? (
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.9 }}
+            className="m-card__done-btn"
+            aria-label={t("Open")}
+            onClick={(e) => {
+              e.stopPropagation();
+              haptic("light");
+              actions.onOpenFile(item);
+            }}
+          >
+            <CompletionCheck size={44} />
+          </motion.button>
+        ) : (
+          <MobileFileTile item={item} />
+        )}
         <div className="m-card__meta">
           <div className="m-card__name m-clamp2">{item.fileName || item.url}</div>
           <div className="m-card__sub">
@@ -136,9 +153,17 @@ export const DownloadCard = memo(function DownloadCard({
               <span>{st.label}</span>
             </span>
             {!inTrash && pct != null ? (
-              <span className="m-card__pct m-tnum">{formatPct(pct)}</span>
+              <AnimatedNumber
+                value={pct}
+                format={(n) => (n >= 99.95 ? "100%" : `${n.toFixed(1)}%`)}
+                className="m-card__pct m-tnum"
+              />
             ) : null}
-            {subMeta ? <span className="m-truncate">{subMeta}</span> : host ? <span className="m-truncate">{host}</span> : null}
+            {subMeta ? (
+              <span className="m-truncate">{subMeta}</span>
+            ) : host ? (
+              <span className="m-truncate">{host}</span>
+            ) : null}
           </div>
         </div>
         <div className="m-card__actions">
@@ -161,6 +186,7 @@ export const DownloadCard = memo(function DownloadCard({
             aria-label={t("Delete")}
             onClick={(e) => {
               e.stopPropagation();
+              haptic("warning");
               actions.onDelete(item);
             }}
           >
@@ -173,6 +199,7 @@ export const DownloadCard = memo(function DownloadCard({
             aria-label={t("More actions")}
             onClick={(e) => {
               e.stopPropagation();
+              haptic("light");
               actions.onMoreActions(item);
             }}
           >
@@ -194,9 +221,9 @@ export const DownloadCard = memo(function DownloadCard({
                 <span className="m-card__stat-chip">{formatDuration(effectiveEta)}</span>
               ) : null}
               {active && speed > 0 ? (
-                <span className="m-card__speed">{formatSpeed(speed)}</span>
-              ) : pct != null ? (
-                <span className="m-card__pct">{formatPct(pct)}</span>
+                <AnimatedSpeed bps={speed} className="m-card__speed m-tnum" />
+              ) : pct != null && !completed ? (
+                <span className="m-card__pct m-tnum">{formatPct(pct)}</span>
               ) : null}
             </span>
           </div>
@@ -211,20 +238,24 @@ export const DownloadCard = memo(function DownloadCard({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 14, scale: 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.95 }}
       transition={{
-        duration: 0.24,
-        delay: Math.min(index, 7) * 0.032,
-        ease: [0.22, 1, 0.36, 1],
+        type: "spring",
+        stiffness: 380,
+        damping: 30,
+        delay: Math.min(index, 6) * 0.028,
       }}
     >
       <SwipeableCard
-        leftLabel={inTrash ? t("Delete") : t("Delete")}
-        leftIcon={inTrash ? "delete" : "delete"}
+        leftLabel={t("Delete")}
+        leftIcon="delete"
         leftClass="m-swipe-act--delete"
-        onLeftAction={() => (inTrash ? actions.onDelete(item) : actions.onDelete(item))}
+        onLeftAction={() => {
+          haptic("warning");
+          actions.onDelete(item);
+        }}
         rightLabel={swipe.rightLabel}
         rightIcon={swipe.rightIcon}
         rightClass={
@@ -235,6 +266,7 @@ export const DownloadCard = memo(function DownloadCard({
               : "m-swipe-act--resume"
         }
         onRightAction={() => {
+          haptic("light");
           if (inTrash) actions.onRestore(item);
           else if (completed) actions.onOpenFile(item);
           else actions.onToggleRun(item);

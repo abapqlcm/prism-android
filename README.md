@@ -10,7 +10,7 @@
 
 <p>
   A lightweight, ad-free <strong>Rust download manager</strong> and <strong>IDM alternative for Android</strong>.<br/>
-  Accelerate downloads with up to <strong>16 parallel connections</strong>, pause &amp; resume anytime, auto-sort into <strong>8 categories</strong>, and enjoy a native <strong>Material 3</strong> interface in <strong>17 languages</strong>.
+  Accelerate downloads with up to <strong>32 parallel connections</strong>, pause &amp; resume anytime, auto-sort into <strong>8 categories</strong> under <code>Download/Rism/</code>, and enjoy a glassmorphic <strong>Material 3</strong> interface in <strong>17 languages</strong>.
 </p>
 
 <p>
@@ -70,7 +70,7 @@ Whether you need a **fast download manager Android** users can rely on as an **A
   <tr>
     <td width="50%" valign="top">
       <h3>⚡ Multi-Connection Download Accelerator</h3>
-      Split files across <strong>1–16 parallel connections</strong> with adaptive request sizing and dynamic work-stealing so slow segments never bottleneck completion.
+      Split files across <strong>1–32 parallel connections</strong> with adaptive request sizing and dynamic work-stealing so slow segments never bottleneck completion.
     </td>
     <td width="50%" valign="top">
       <h3>⏸️ Reliable Pause &amp; Resume Downloads</h3>
@@ -176,7 +176,7 @@ Looking for an **IDM alternative on Android**? Here is how Rism compares to popu
 | **Open source** | ✅ MIT | ❌ Closed / Ad-supported | ❌ Closed / Ad-supported | ⚠️ Partial / Freeware |
 | **100% Ad-free & No Trackers** | ✅ Yes | ❌ Ads in free tier | ❌ Ads in free tier | ✅ Yes |
 | **APK size** | ✅ **~25 MB** | ~15–25 MB | ~40–60 MB | ~40–60 MB |
-| **Multi-connection download** | ✅ Up to 16 threads | ✅ Up to 16 | ✅ Up to 16 / 32 | ✅ Multi-threaded |
+| **Multi-connection download** | ✅ Up to 32 threads | ✅ Up to 16 | ✅ Up to 16 / 32 | ✅ Multi-threaded |
 | **Pause & resume downloads** | ✅ Yes (checkpoints) | ✅ Yes | ✅ Yes | ✅ Yes |
 | **Modern Material 3 UI** | ✅ Native dark/light | ⚠️ Legacy UI | ⚠️ Dated UI | ⚠️ Desktop-style UI |
 | **Auto-category folders (`Rism/`)** | ✅ 8 built-in + custom | ✅ Basic | ✅ Basic | ⚠️ Manual |
@@ -205,7 +205,7 @@ Rism works out of the box as an organized **APK downloader**, media saver, and a
 
 ## Connections, Queues & Speed Control
 
-- **Connections per download (`1–16`)**: Tune concurrency per download with the `−` / `+` stepper in **Settings → Downloads**. Rism automatically respects server connection limits and scales cleanly.
+- **Connections per download (`1–32`)**: Tune concurrency per download with the `−` / `+` stepper in **Settings → Downloads** (default 8, up to 32). Rism reports real active connections on every card and automatically respects server limits.
 - **Simultaneous downloads**: Run unlimited downloads or cap concurrency (`1`, `2`, `3`, `5`, `8`) while queued items wait automatically.
 - **Global & per-queue speed limiter**: Throttle bandwidth (e.g. `500k`, `2M`, `1.5 MB/s`) and toggle it directly from the live top-bar speed pill.
 - **HTTP protocol control**: Choose `HTTP/1.1` (one socket per parallel segment for maximum throughput) or `Automatic` (HTTP/2 + HTTP/1.1).
@@ -243,7 +243,7 @@ Instead of downloading a file over a single throttled HTTP stream, Rism's Rust e
 <details>
 <summary><strong>Where does Rism save my downloaded files?</strong></summary>
 <br/>
-Rism saves directly into its standalone <code>Rism/</code> directory (probing shared <code>Rism/</code> when accessible, or <code>Android/data/app.rism.manager/files/Rism/</code> with zero storage-permission prompts), organized into <code>APK/</code>, <code>Video/</code>, <code>Music/</code>, <code>Images/</code>, <code>Compressed/</code>, <code>Documents/</code>, <code>Programs/</code>, and <code>Other/</code>.
+Rism saves directly into the single public <code>/storage/emulated/0/Download/Rism/&lt;Category&gt;/</code> folder (visible in every Android file manager, with automatic MediaStore Downloads fallback when scoped storage blocks direct writes), organized into <code>APK/</code>, <code>Video/</code>, <code>Music/</code>, <code>Images/</code>, <code>Compressed/</code>, <code>Documents/</code>, <code>Programs/</code>, and <code>Other/</code>.
 </details>
 
 <details>

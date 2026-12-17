@@ -2,12 +2,12 @@
 
 import { motion } from "motion/react";
 import { Icon } from "../design/icons";
-import { formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import { patchSettings } from "../lib/actions";
 import { useApp } from "../lib/store";
 import type { IconName } from "../design/icons/names";
 import type { MobileTab } from "./mobileStore";
+import { AnimatedSpeed } from "./MobilePrimitives";
 
 export function MobileTopBar({
   title,
@@ -72,7 +72,7 @@ export function MobileTopBar({
         >
           {activeCount > 0 ? <span className="m-pulse-dot" /> : null}
           <Icon name={limiterOn ? "speed-limiter" : "arrow-down"} size={15} />
-          <span className="m-tnum">{formatSpeed(totalSpeed)}</span>
+          <AnimatedSpeed bps={totalSpeed} className="m-tnum" />
         </motion.button>
       ) : showSearchButton ? (
         <motion.button

@@ -19,7 +19,8 @@ import { copyText } from "../lib/win";
 import { useItemDetails } from "../components/useItemDetails";
 import { ConnectionLanes, FileMap, SpeedChart } from "../components/Visuals";
 import { BottomSheet } from "./BottomSheet";
-import { MobileFileTile, MobileProgressBar } from "./MobilePrimitives";
+import { AnimatedSpeed, CompletionCheck, MobileFileTile, MobileProgressBar } from "./MobilePrimitives";
+import { openDownloadedFile } from "./openFile";
 import { friendlyDownloadError } from "./storageErrors";
 import { useMobileUi } from "./mobileStore";
 
@@ -125,7 +126,7 @@ export function ItemDetailsSheet({
                 className="m-btn m-btn--primary"
                 style={{ flex: 1 }}
                 onClick={() => {
-                  void attempt(api.openItem(item.id), t("Could not open the file"));
+                  void openDownloadedFile(item);
                   onClose();
                 }}
               >
@@ -169,7 +170,7 @@ export function ItemDetailsSheet({
       }
     >
       <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <MobileFileTile item={item} />
+        {completed ? <CompletionCheck size={46} /> : <MobileFileTile item={item} />}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="m-card__name m-clamp2 m-selectable">{item.fileName || item.url}</div>
           <div className="m-card__sub" style={{ marginTop: 4 }}>
@@ -201,7 +202,7 @@ export function ItemDetailsSheet({
           <span className="m-metric__k">{t("Speed")}</span>
           <span className="m-metric__v">
             {speed > 0
-              ? formatSpeed(speed)
+              ? <AnimatedSpeed bps={speed} />
               : peakSpeed > 0
                 ? `${t("Peak")} ${formatSpeed(peakSpeed)}`
                 : "—"}

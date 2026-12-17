@@ -8,8 +8,10 @@ import { t } from "../lib/i18n";
 import { parseRate } from "../lib/format";
 import { patchSettings } from "../lib/actions";
 import { api } from "../lib/api";
+import type { AndroidPermissionStates } from "../lib/api";
 import { useApp } from "../lib/store";
 import { toast } from "../lib/ui";
+import { haptic } from "./haptics";
 import {
   MobileEmptyState,
   MobileSwitch,
@@ -36,11 +38,13 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
   const [freeBytes, setFreeBytes] = useState<number | null>(null);
   const [speedInput, setSpeedInput] = useState("");
   const [editingSpeed, setEditingSpeed] = useState(false);
+  const [perms, setPerms] = useState<AndroidPermissionStates | null>(null);
 
   useEffect(() => {
     if (!dataDir) return;
     const probeDir = useApp.getState().settings?.downloads.defaultDir || dataDir;
     void api.freeSpace(probeDir).then((b) => (b != null ? setFreeBytes(b) : api.freeSpace(dataDir).then(setFreeBytes))).catch(() => undefined);
+    void api.mobileGetPermissionStates().then(setPerms).catch(() => undefined);
   }, [dataDir]);
 
   if (!settings) {
@@ -58,10 +62,11 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
   const snd = settings.sounds;
 
   const currentSpeedText = d.speedLimit > 0 ? formatBytes(d.speedLimit) + "/s" : t("Unlimited");
-  const maxConns = 16;
+  const maxConns = 32;
   const clampedConns = Math.max(1, Math.min(maxConns, d.defaultConnections || 8));
 
   const setConnections = (nextRaw: number) => {
+    haptic("light");
     const next = Math.max(1, Math.min(maxConns, nextRaw));
     void patchSettings({ downloads: { defaultConnections: next, maxConnections: next } });
   };
@@ -139,7 +144,11 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           <SettingRow
             icon="folder"
             title={t("Download folder")}
-            description={d.defaultDir || "—"}
+            description={d.defaultDir || "/storage/emulated/0/Download/Rism"}
+            onClick={() => {
+              haptic("light");
+              void api.openPath(d.defaultDir || "/storage/emulated/0/Download/Rism").catch(() => undefined);
+            }}
           />
           <SettingRow
             icon="bolt"
@@ -155,7 +164,7 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           <SettingRow
             icon="activity"
             title={t("Connections per download")}
-            description="1–16"
+            description="1–32"
             right={
               <div className="m-stepper">
                 <button
@@ -264,6 +273,42 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
             }
           />
         </SectionCard>
+
+        {/* Permissions */}
+        {perms ? (
+          <SectionCard title={t("Notifications")}>
+            <SettingRow
+              icon="bell"
+              title={t("Notifications")}
+              value={perms.notifications ? t("Completed") : t("Allow")}
+              onClick={() => {
+                haptic("light");
+                void (perms.notifications ? api.mobileOpenAppSettings() : api.mobileRequestAndroidPermission("notifications"))
+                  .finally(() => api.mobileGetPermissionStates().then(setPerms).catch(() => undefined));
+              }}
+            />
+            <SettingRow
+              icon="folder"
+              title={t("Download folder")}
+              value={perms.storage ? t("Completed") : t("Allow")}
+              onClick={() => {
+                haptic("light");
+                void (perms.storage ? api.mobileOpenAppSettings() : api.mobileRequestAndroidPermission("storage"))
+                  .finally(() => api.mobileGetPermissionStates().then(setPerms).catch(() => undefined));
+              }}
+            />
+            <SettingRow
+              icon="programs"
+              title="APK"
+              value={perms.installPackages ? t("Completed") : t("Allow")}
+              onClick={() => {
+                haptic("light");
+                void (perms.installPackages ? api.mobileOpenAppSettings() : api.mobileRequestAndroidPermission("installPackages"))
+                  .finally(() => api.mobileGetPermissionStates().then(setPerms).catch(() => undefined));
+              }}
+            />
+          </SectionCard>
+        ) : null}
 
         {/* General & Notifications */}
         <SectionCard title={t("General")}>

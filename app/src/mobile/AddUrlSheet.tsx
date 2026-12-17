@@ -1,16 +1,18 @@
-// Bottom sheet for adding a single download URL (or receiving an Android Share Intent).
+// Bottom sheet for adding a single download URL (with stable layout, duplicate warning, native clipboard & Share Intent).
 
 import { useEffect, useState } from "react";
 import { Icon } from "../design/icons";
 import { api, onCoreEvent, type CaptureDecision } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
-import { displayName } from "../lib/present";
+import { displayName, statusView } from "../lib/present";
 import { useApp } from "../lib/store";
-import type { CaptureInfo, Category, Queue, StartMode } from "../lib/types";
+import type { CaptureInfo, Category, DownloadItem, Queue, StartMode } from "../lib/types";
 import { toast } from "../lib/ui";
 import { readClipboardText } from "../lib/win";
 import { BottomSheet } from "./BottomSheet";
+import { haptic } from "./haptics";
+import { openDownloadedFile } from "./openFile";
 
 export function AddUrlSheet({
   open,
@@ -26,6 +28,8 @@ export function AddUrlSheet({
   const categories = useApp((s) => s.categories);
   const queues = useApp((s) => s.queues);
   const settings = useApp((s) => s.settings);
+  const itemsMap = useApp((s) => s.items);
+  const progressMap = useApp((s) => s.progress);
 
   const [url, setUrl] = useState(initialUrl ?? "");
   const [fileName, setFileName] = useState("");
@@ -38,10 +42,10 @@ export function AddUrlSheet({
   const [probing, setProbing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [capture, setCapture] = useState<CaptureInfo | null>(null);
+  const [duplicateDismissed, setDuplicateDismissed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
 
-  // Keep probed metadata (real fileName, size, category, resumable) in sync as Core emits CaptureUpdated.
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -68,6 +72,7 @@ export function AddUrlSheet({
     if (!open) {
       if (capture) void api.cancelCapture(capture.id).catch(() => undefined);
       setCapture(null);
+      setDuplicateDismissed(false);
       setError(null);
       setProbing(false);
       setSubmitting(false);
@@ -78,11 +83,24 @@ export function AddUrlSheet({
       return;
     }
     setUrl(initialUrl ?? "");
+    setDuplicateDismissed(false);
     setMode(settings?.downloads.autoStart === false ? "later" : "now");
     if (initialUrl && initialUrl.trim()) {
       void probeUrl(initialUrl.trim());
     }
   }, [open, initialUrl]);
+
+  // Live duplicate check by exact URL (works immediately before probe even finishes)
+  const trimmedUrl = url.trim();
+  const existingMatch: DownloadItem | undefined = (() => {
+    const byId = capture?.already ? itemsMap[capture.already] : undefined;
+    if (byId && !byId.trashed) return byId;
+    if (!trimmedUrl) return undefined;
+    return Object.values(itemsMap).find(
+      (i) => !i.trashed && (i.url === trimmedUrl || i.finalUrl === trimmedUrl),
+    );
+  })();
+  const showDuplicate = !!existingMatch && !duplicateDismissed;
 
   const probeUrl = async (target: string): Promise<CaptureInfo | null> => {
     const clean = target.trim();
@@ -95,13 +113,20 @@ export function AddUrlSheet({
       setCapture(info);
       setFileName(info.fileName || "");
       setCategory(info.category || "");
-      // If user turned off capture confirmation dialog, start right away
-      if (settings && !settings.general.showCaptureDialog && info.fileName) {
-        await confirmWithInfo(info, info.fileName, info.category, settings.downloads.autoStart ? "now" : "later", "");
+      setDuplicateDismissed(false);
+      if (settings && !settings.general.showCaptureDialog && info.fileName && !info.already) {
+        await confirmWithInfo(
+          info,
+          info.fileName,
+          info.category,
+          settings.downloads.autoStart ? "now" : "later",
+          "",
+        );
         return null;
       }
       return info;
     } catch (e) {
+      haptic("error");
       setError(e instanceof Error ? e.message : String(e));
       return null;
     } finally {
@@ -132,12 +157,22 @@ export function AddUrlSheet({
     };
     setSubmitting(true);
     try {
-      await api.confirmCapture(decision);
+      const added = await api.confirmCapture(decision);
+      const finalName = added.fileName || nameVal.trim() || info.fileName || added.url;
       setCapture(null);
-      toast(t("Download"), { kind: "success", body: nameVal.trim() || info.fileName, ms: 2400 });
+      haptic("success");
+      if (startMode.type === "later") {
+        toast(t("Download"), { kind: "info", body: finalName, ms: 2600 });
+      } else {
+        toast(t("Download complete: {name}", { name: finalName }), {
+          kind: "info",
+          ms: 3200,
+        });
+      }
       onAdded();
       onClose();
     } catch (e) {
+      haptic("error");
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSubmitting(false);
@@ -147,6 +182,7 @@ export function AddUrlSheet({
   const handlePaste = async () => {
     if (pasting) return;
     setPasting(true);
+    haptic("light");
     try {
       const raw = await readClipboardText();
       const trimmed = raw.trim();
@@ -155,6 +191,7 @@ export function AddUrlSheet({
       if (extracted) {
         setUrl(extracted);
         setError(null);
+        setDuplicateDismissed(false);
         if (/^(https?|ftps?|magnet):/i.test(extracted)) {
           void probeUrl(extracted);
         }
@@ -169,9 +206,10 @@ export function AddUrlSheet({
   const handleSubmit = async () => {
     const trimmed = url.trim();
     if (!trimmed) return;
+    haptic("light");
     if (!capture) {
       const probed = await probeUrl(trimmed);
-      if (probed && probed.fileName && !probed.probing) {
+      if (probed && probed.fileName && !probed.probing && !probed.already) {
         await confirmWithInfo(probed, probed.fileName, probed.category, mode, queueId);
       }
       return;
@@ -180,6 +218,9 @@ export function AddUrlSheet({
   };
 
   const canDirectStart = !!capture && (!capture.probing || !!capture.fileName);
+  const existingStatus = existingMatch
+    ? statusView(existingMatch, progressMap[existingMatch.id]).label
+    : "";
 
   return (
     <BottomSheet
@@ -196,7 +237,7 @@ export function AddUrlSheet({
               type="button"
               className="m-btn m-btn--primary"
               style={{ flex: 1 }}
-              disabled={!url.trim() || probing}
+              disabled={!url.trim() || probing || showDuplicate}
               onClick={() => void handleSubmit()}
             >
               <Icon name="search" size={18} />
@@ -207,7 +248,7 @@ export function AddUrlSheet({
               type="button"
               className="m-btn m-btn--primary"
               style={{ flex: 1 }}
-              disabled={!canDirectStart || submitting}
+              disabled={!canDirectStart || submitting || showDuplicate}
               onClick={() => void handleSubmit()}
             >
               <Icon name="download" size={18} />
@@ -217,17 +258,16 @@ export function AddUrlSheet({
         </>
       }
     >
-      {!initialUrl && !capture ? (
-        <div className="m-share-card">
-          <img src="/rism-logo.png" alt="Rism" className="m-share-card__logo" width={42} height={42} />
-          <div>
-            <div className="m-share-card__title">{t("Share to Rism")}</div>
-            <div className="m-share-card__text">
-              {t("Tap Share in your browser or any app and choose Rism to download right away.")}
-            </div>
+      {/* Always keep the Share card mounted at a stable height so probing never causes layout jumps */}
+      <div className={`m-share-card${initialUrl ? " m-share-card--compact" : ""}`}>
+        <img src="/rism-logo.png" alt="Rism" className="m-share-card__logo" width={42} height={42} />
+        <div>
+          <div className="m-share-card__title">{t("Share to Rism")}</div>
+          <div className="m-share-card__text">
+            {t("Tap Share in your browser or any app and choose Rism to download right away.")}
           </div>
         </div>
-      ) : null}
+      </div>
 
       <div className="m-field">
         <label className="m-label" htmlFor="m-add-url-input">
@@ -246,6 +286,7 @@ export function AddUrlSheet({
             value={url}
             onChange={(e) => {
               setUrl(e.target.value);
+              setDuplicateDismissed(false);
               if (capture) {
                 void api.cancelCapture(capture.id).catch(() => undefined);
                 setCapture(null);
@@ -256,7 +297,7 @@ export function AddUrlSheet({
               if (e.key === "Enter" && url.trim()) {
                 e.preventDefault();
                 if (!capture) void probeUrl(url);
-                else void handleSubmit();
+                else if (!showDuplicate) void handleSubmit();
               }
             }}
           />
@@ -272,30 +313,96 @@ export function AddUrlSheet({
         </div>
       </div>
 
-      {error ? <div className="m-card__err">{error}</div> : null}
-
-      {probing ? (
-        <div className="m-detail-box" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <span className="m-spin" style={{ color: "var(--m-accent)", display: "inline-flex" }}>
-            <Icon name="refresh-url" size={18} />
-          </span>
-          <span>{t("Connecting…")}</span>
+      {showDuplicate && existingMatch ? (
+        <div className="m-dup-card" role="alert">
+          <div className="m-dup-card__head">
+            <span className="m-dup-card__icon"><Icon name="warning" size={18} /></span>
+            <div className="m-dup-card__info">
+              <div className="m-dup-card__title">{t("Already in your downloads")}</div>
+              <div className="m-dup-card__meta m-truncate">
+                {existingMatch.fileName}{existingStatus ? ` · ${existingStatus}` : ""}
+              </div>
+            </div>
+          </div>
+          <div className="m-dup-card__actions">
+            {existingMatch.status === "completed" ? (
+              <button
+                type="button"
+                className="m-btn m-btn--sm m-btn--primary"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  const target = existingMatch;
+                  onClose();
+                  void openDownloadedFile(target);
+                }}
+              >
+                <Icon name="open-file" size={16} />
+                <span>{t("Open")}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="m-btn m-btn--sm m-btn--primary"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  const target = existingMatch;
+                  onClose();
+                  void api.startItems([target.id]);
+                }}
+              >
+                <Icon name="play" size={16} />
+                <span>{t("Resume")}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="m-btn m-btn--sm m-btn--tonal"
+              style={{ flex: 1 }}
+              onClick={() => {
+                haptic("light");
+                setDuplicateDismissed(true);
+                if (!capture && trimmedUrl) void probeUrl(trimmedUrl);
+              }}
+            >
+              <Icon name="download-again" size={16} />
+              <span>{t("Download again")}</span>
+            </button>
+          </div>
         </div>
       ) : null}
 
-      {capture ? (
-        <>
+      {error ? <div className="m-card__err">{error}</div> : null}
+
+      <div className="m-probe-slot" aria-live="polite">
+        {probing ? (
+          <div className="m-detail-box m-probe-card">
+            <span className="m-spin" style={{ color: "var(--m-accent)", display: "inline-flex" }}>
+              <Icon name="refresh-url" size={18} />
+            </span>
+            <span>{t("Connecting…")}</span>
+          </div>
+        ) : capture ? (
           <div className="m-detail-box">
             <div className="m-kv">
               <span className="m-kv__k">{t("File name")}</span>
-              <span className="m-kv__v m-tnum">{capture.size ? formatBytes(capture.size) : "—"}</span>
+              <span className="m-kv__v m-tnum m-truncate">{fileName || capture.fileName || "—"}</span>
+            </div>
+            <div className="m-kv">
+              <span className="m-kv__k">{t("Download folder")}</span>
+              <span className="m-kv__v m-tnum m-truncate">{capture.saveDir}</span>
             </div>
             <div className="m-kv">
               <span className="m-kv__k">{t("Status")}</span>
-              <span className="m-kv__v">{capture.resumable ? t("Resume") : t("Download")}</span>
+              <span className="m-kv__v m-tnum">
+                {capture.size ? formatBytes(capture.size) : capture.resumable ? t("Resume") : t("Download")}
+              </span>
             </div>
           </div>
+        ) : null}
+      </div>
 
+      {capture ? (
+        <>
           <div className="m-field">
             <label className="m-label">{t("File name")}</label>
             <input
@@ -314,7 +421,10 @@ export function AddUrlSheet({
                     key={cat.id}
                     type="button"
                     className={`m-pill-opt${category === cat.id ? " is-active" : ""}`}
-                    onClick={() => setCategory(cat.id)}
+                    onClick={() => {
+                      haptic("light");
+                      setCategory(cat.id);
+                    }}
                   >
                     {displayName(cat.name)}
                   </button>
@@ -329,14 +439,14 @@ export function AddUrlSheet({
               <button
                 type="button"
                 className={`m-pill-opt${mode === "now" ? " is-active" : ""}`}
-                onClick={() => setMode("now")}
+                onClick={() => { haptic("light"); setMode("now"); }}
               >
                 {t("Start download")}
               </button>
               <button
                 type="button"
                 className={`m-pill-opt${mode === "later" ? " is-active" : ""}`}
-                onClick={() => setMode("later")}
+                onClick={() => { haptic("light"); setMode("later"); }}
               >
                 {t("Download later")}
               </button>
@@ -346,6 +456,7 @@ export function AddUrlSheet({
                   type="button"
                   className={`m-pill-opt${mode === "queue" && queueId === q.id ? " is-active" : ""}`}
                   onClick={() => {
+                    haptic("light");
                     setMode("queue");
                     setQueueId(q.id);
                   }}

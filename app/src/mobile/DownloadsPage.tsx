@@ -12,7 +12,9 @@ import { counts, isActive, useApp } from "../lib/store";
 import type { DownloadItem } from "../lib/types";
 import { attempt, toast } from "../lib/ui";
 import { DownloadCard, type DownloadCardActions } from "./DownloadCard";
+import { haptic } from "./haptics";
 import { MobileEmptyState } from "./MobilePrimitives";
+import { openDownloadedFile } from "./openFile";
 import { PullToRefresh } from "./PullToRefresh";
 import { type DownloadFilter, useMobileUi } from "./mobileStore";
 
@@ -95,6 +97,7 @@ export function DownloadsPage({
   const cardActions: DownloadCardActions = {
     onOpenDetails: (item) => onOpenDetails(item),
     onToggleRun: (item) => {
+      haptic("light");
       const s = progressMap[item.id]?.status ?? item.status;
       if (canPause(s)) {
         void attempt(api.pauseItems([item.id]), t("Could not stop downloads"));
@@ -102,7 +105,7 @@ export function DownloadsPage({
         void attempt(api.startItems([item.id]), t("Could not start downloads"));
       }
     },
-    onOpenFile: (item) => void attempt(api.openItem(item.id), t("Could not open the file")),
+    onOpenFile: (item) => void openDownloadedFile(item),
     onDelete: (item) => {
       if (filterTrash) {
         openSheet({ kind: "confirmDelete", ids: [item.id], trash: true });

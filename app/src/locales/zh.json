@@ -1314,10 +1314,19 @@
   "This download folder is read-only on Android. Choose a writable folder in Settings.": "This download folder is read-only on Android. Choose a writable folder in Settings.",
   "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.": "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.",
   "APK": "APK",
-  "Rism": "Rism",
   "Prism could not start": "Rism 无法启动",
   "About Prism": "关于 Rism",
   "Prism follows your system's language unless you pick one here": "除非你在此处另行选择，Rism 将使用系统语言",
   "When downloads finish or fail while Prism is in the background": "当 Rism 在后台运行时，下载完成或失败时通知",
-  "Nothing downloading — open Prism": "没有正在进行的下载——打开 Rism"
+  "Nothing downloading — open Prism": "没有正在进行的下载——打开 Rism",
+  "Allow": "允许",
+  "Not now": "暂不",
+  "Stay in the loop": "随时掌握进度",
+  "Live progress in your notification shade and know the moment your download finishes.": "在通知栏实时查看进度，下载完成第一时间提醒。",
+  "Save to Download/Rism": "保存到 Download/Rism",
+  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "自动整理保存到 Download/Rism，任何文件管理器都能直接看到。",
+  "One-tap APK install": "一键安装 APK",
+  "Open downloaded APK files directly in the Android installer with a single tap.": "轻点一下即可直接在 Android 安装器中打开已下载的 APK。",
+  "Download complete: {name}": "下载完成：{name}",
+  "Already in your downloads": "已在下载列表中"
 }

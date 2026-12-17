@@ -1434,10 +1434,19 @@
   "This download folder is read-only on Android. Choose a writable folder in Settings.": "This download folder is read-only on Android. Choose a writable folder in Settings.",
   "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.": "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.",
   "APK": "APK",
-  "Rism": "Rism",
   "Prism could not start": "تعذّر بدء تشغيل Rism",
   "About Prism": "حول Rism",
   "Prism follows your system's language unless you pick one here": "يتبع Rism لغة نظامك ما لم تختر لغة هنا",
   "When downloads finish or fail while Prism is in the background": "عند اكتمال التنزيلات أو فشلها بينما يعمل Rism في الخلفية",
-  "Nothing downloading — open Prism": "لا شيء قيد التنزيل — افتح Rism"
+  "Nothing downloading — open Prism": "لا شيء قيد التنزيل — افتح Rism",
+  "Allow": "السماح",
+  "Not now": "ليس الآن",
+  "Stay in the loop": "ابقَ على اطّلاع",
+  "Live progress in your notification shade and know the moment your download finishes.": "تقدّم مباشر في شريط الإشعارات وتنبيه فوري فور اكتمال التنزيل.",
+  "Save to Download/Rism": "الحفظ في Download/Rism",
+  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "احفظ ملفاتك منظّمة في Download/Rism لتظهر في أي مدير ملفات.",
+  "One-tap APK install": "تثبيت APK بنقرة واحدة",
+  "Open downloaded APK files directly in the Android installer with a single tap.": "افتح ملفات APK المنزّلة مباشرة في مثبّت أندرويد بنقرة واحدة.",
+  "Download complete: {name}": "اكتمل التنزيل: {name}",
+  "Already in your downloads": "موجود بالفعل في تنزيلاتك"
 }

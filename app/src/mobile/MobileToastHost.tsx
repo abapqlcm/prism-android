@@ -1,4 +1,4 @@
-// Mobile snackbar / toast host positioned cleanly above the bottom navigation bar.
+// Luxury frosted-glass toast pills sliding smoothly from the top with icon and action button.
 
 import { AnimatePresence, motion } from "motion/react";
 import { Icon } from "../design/icons";
@@ -18,23 +18,23 @@ export function MobileToastHost() {
             layout
             className={`m-toast m-toast--${item.kind}`}
             role={item.kind === "error" ? "alert" : "status"}
-            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            initial={{ opacity: 0, y: -28, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, y: -18, scale: 0.94 }}
+            transition={{ type: "spring", stiffness: 440, damping: 32 }}
             onClick={() => dismiss(item.id)}
           >
             <span className="m-toast__icon">
               <Icon name={ICON[item.kind]} size={17} />
             </span>
             <div className="m-toast__body">
-              <div className="m-toast__title">{item.title}</div>
+              <div className="m-toast__title m-truncate">{item.title}</div>
               {item.body ? <div className="m-toast__sub">{item.body}</div> : null}
             </div>
             {item.action ? (
               <button
                 type="button"
-                className="m-btn m-btn--tonal m-btn--sm"
+                className="m-btn m-btn--tonal m-btn--sm m-toast__act"
                 onClick={(e) => {
                   e.stopPropagation();
                   item.action?.run();

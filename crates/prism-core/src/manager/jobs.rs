@@ -719,9 +719,34 @@ fn build_request(item: &DownloadItem, settings: &Settings) -> Result<DownloadReq
 
 fn spawn_engine(core: &Core, item: &DownloadItem, media: bool) -> Result<Job> {
     let settings = core.settings();
-    let req = build_request(item, &settings)?;
-    std::fs::create_dir_all(&item.save_dir)
-        .with_context(|| format!("create {}", item.save_dir.display()))?;
+    let mut req = build_request(item, &settings)?;
+    if let Err(err) = std::fs::create_dir_all(&item.save_dir) {
+        // On Android 11+ without All Files Access, /storage/emulated/0/Download/Rism rejects
+        // direct mkdir with EACCES/EROFS. Stage in app-private storage and publish to MediaStore
+        // Downloads/Rism/<Category>/ on completion.
+        let denied = matches!(
+            err.kind(),
+            std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+        ) || matches!(err.raw_os_error(), Some(13 | 30));
+        if denied && let Some(staging_root) = crate::paths::staging_dir() {
+            let sub = item
+                .save_dir
+                .to_string_lossy()
+                .rsplit_once("/Download/Rism")
+                .map(|(_, rest)| rest.trim_start_matches(['/', '\\']).to_string())
+                .unwrap_or_default();
+            let staged = if sub.is_empty() {
+                staging_root
+            } else {
+                staging_root.join(sub)
+            };
+            std::fs::create_dir_all(&staged)
+                .with_context(|| format!("create staging {}", staged.display()))?;
+            req.destination.dir = staged;
+        } else {
+            return Err(err).with_context(|| format!("create {}", item.save_dir.display()));
+        }
+    }
     let resume = item
         .resume
         .clone()

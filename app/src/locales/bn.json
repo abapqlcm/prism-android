@@ -1338,10 +1338,19 @@
   "This download folder is read-only on Android. Choose a writable folder in Settings.": "This download folder is read-only on Android. Choose a writable folder in Settings.",
   "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.": "Storage permission is needed to save downloads in this folder. Grant access or choose the app folder in Settings.",
   "APK": "APK",
-  "Rism": "Rism",
   "Prism could not start": "Rism চালু করা যায়নি",
   "About Prism": "Rism সম্পর্কে",
   "Prism follows your system's language unless you pick one here": "এখানে ভাষা বেছে না নিলে Rism সিস্টেমের ভাষা ব্যবহার করে",
   "When downloads finish or fail while Prism is in the background": "Rism পেছনে চলার সময় ডাউনলোড শেষ বা ব্যর্থ হলে",
-  "Nothing downloading — open Prism": "কিছু ডাউনলোড হচ্ছে না — Rism খুলুন"
+  "Nothing downloading — open Prism": "কিছু ডাউনলোড হচ্ছে না — Rism খুলুন",
+  "Allow": "অনুমতি দিন",
+  "Not now": "এখন নয়",
+  "Stay in the loop": "সব খবর রাখুন",
+  "Live progress in your notification shade and know the moment your download finishes.": "নোটিফিকেশন বারে লাইভ অগ্রগতি দেখুন এবং ডাউনলোড শেষ হলেই জানুন।",
+  "Save to Download/Rism": "Download/Rism-এ সংরক্ষণ করুন",
+  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "প্রতিটি ফাইল Download/Rism-এ সুন্দরভাবে সাজানো থাকবে যাতে ফাইল ম্যানেজারে দেখা যায়।",
+  "One-tap APK install": "এক ট্যাপে APK ইনস্টল",
+  "Open downloaded APK files directly in the Android installer with a single tap.": "এক ট্যাপেই ডাউনলোড করা APK ফাইল সরাসরি অ্যান্ড্রয়েড ইনস্টলারে খুলুন।",
+  "Download complete: {name}": "ডাউনলোড সম্পন্ন: {name}",
+  "Already in your downloads": "আপনার ডাউনলোডে ইতিমধ্যে আছে"
 }

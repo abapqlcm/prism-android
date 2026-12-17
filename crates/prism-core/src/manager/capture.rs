@@ -3493,7 +3493,9 @@ mod file_name_tests {
             "downloads": {
                 "defaultDir": ".",
                 "useCategoryFolders": true,
-                "autoStart": true
+                "autoStart": true,
+                "defaultConnections": 32,
+                "maxConnections": 32
             },
             "general": { "showCaptureDialog": false },
             "antivirus": { "enabled": false }
@@ -3578,6 +3580,45 @@ mod file_name_tests {
                 "downloaded file size mismatch for {name}"
             );
         }
+
+        // Verify 32-connection setting actually scales parallel connections on a range-capable server.
+        let big_url = server.url("/file/big32.bin?size=16777216&throttle=512K");
+        let big_info = core.capture(
+            NewItem {
+                url: big_url,
+                file_name: Some("big32.apk".into()),
+                ..Default::default()
+            },
+            CaptureSource::Manual,
+        );
+        let big_item = core
+            .confirm_capture(CaptureDecision {
+                id: big_info.id.clone(),
+                mode: StartMode::Now,
+                ..Default::default()
+            })
+            .unwrap();
+        let mut peak_conns = 0u32;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
+        loop {
+            let current = core.item(&big_item.id).unwrap();
+            if current.status == Status::Completed {
+                break;
+            }
+            assert!(current.status != Status::Failed, "32-conn download failed: {:?}", current.error);
+            assert!(tokio::time::Instant::now() < deadline, "32-conn download timed out");
+            if let Ok(Ok(CoreEvent::Progress(list))) =
+                tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+            {
+                if let Some(p) = list.iter().find(|p| p.id == big_item.id) {
+                    peak_conns = peak_conns.max(p.connections);
+                }
+            }
+        }
+        assert!(peak_conns >= 16, "expected high parallel connection scaling toward 32, observed peak {peak_conns}");
+        assert!(rism_dir.join("APK").join("big32.apk").is_file());
+        assert_eq!(core.settings().downloads.default_connections, 32);
+        assert_eq!(core.settings().downloads.max_connections, 32);
 
         core.shutdown().await;
     }
