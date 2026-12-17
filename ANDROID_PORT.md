@@ -415,6 +415,83 @@ Fixed the Android download path failure (`create ./Programs: Read-only file syst
   - **Release APK size**: **24.17 MB** (`25,342,063` bytes — well under the 50 MB target; `libprism_app.so`: 22.00 MB, `classes*.dex`: 2.12 MB, `resources.arsc`: 0.75 MB, `res/`: 0.56 MB, `assets/`: 0.01 MB; compressed artifact zip: **11.08 MB**).
   - **Auto-published GitHub Release**: [`v1.3.4-android.42`](https://github.com/abapqlcm/prism-android/releases/tag/v1.3.4-android.42) with signed `Rism-v1.3.4-android.42-arm64-release.apk` (**24.17 MB**) attached automatically.
 
+### Step 8 — Phone-test bug-fix round: TLS downloads, progress bar, clipboard, mobile UI polish (done — CI GREEN)
+
+The first on-device test of `v1.3.4-android.42` (real phone) found 3 critical and 8 UI bugs.
+All 11 were fixed in one commit and verified.
+
+#### Critical fixes
+
+1. **Downloads stuck on "Connecting" forever — root cause: TLS trust on Android.**
+   `prism-engine`'s `base_tls_config()` used `rustls-platform-verifier`, whose Android
+   backend calls `org.rustls.platformverifier.CertificateVerifier` through JNI and
+   `expect()`s an initialized JVM context. The Kotlin component was never shipped in the
+   APK and `rustls_platform_verifier::android::init*` was never called, so every HTTPS
+   handshake panicked inside the Tokio worker. The engine's retry loop classified it as a
+   transient network error and retried with backoff (`max_retries=20`, up to 30 s each),
+   so the card showed "Connecting" indefinitely. The Step-7 CI test only used plain
+   `http://` on localhost, so it passed.
+   **Fix (`crates/prism-engine/src/http/client.rs`)**: on Android, `base_tls_config()`
+   now builds a rustls config from **bundled Mozilla roots (`webpki-root-certs`)** — no
+   runtime JNI/Context initialization, works from any Tokio worker thread. Desktop targets
+   keep the platform verifier (`[target.'cfg(not(target_os = "android"))']` dep).
+   `EngineError::is_transient` no longer retries TLS/certificate/DNS failures (they're
+   reported at once with a clear "Secure TLS connection failed" / "Could not resolve the
+   server address" message instead of a silent retry loop).
+   Verified by a new real network test `android_webpki_tls_completes_real_https_handshake_and_download`
+   (HTTPS download through the exact Android TLS config) plus the existing real download E2E test.
+
+2. **Indeterminate progress bar animation broken** (filled, slid back and forth unsynchronized,
+   a white line glitched through it): the old bar animated `left: -44% → 100%` while a
+   `::after` shimmer (`translateX(-100% → 200%)`) ran on the same element on a separate
+   timer, and `transform: none !important` fought the determinate `scaleX`. **Fix**: the
+   indeterminate bar is a single compositor-only `translate3d` keyframe (`-110% → 260%`,
+   1.4 s), the shimmer overlay is removed, `contain: paint` clips the track, and once the
+   size is known it switches to the real `scaleX(fraction)` determinate bar (RTL-aware).
+
+3. **Clipboard button did not paste**: `navigator.clipboard.readText()` is rejected in an
+   Android WebView without a focused window, and `clipboard_read` was a stub returning `""`.
+   **Fix**: `MainActivity.readClipboardText()` reads `ClipboardManager.primaryClip` on the
+   UI thread (via `runOnUiThread` + a 600 ms latch) and `clipboard_read`/`clipboard_write`
+   call it through the existing JNI bridge from `spawn_blocking`; `readClipboardText()` in
+   `lib/win.ts` tries the native bridge first and the Web Clipboard API as a fallback (with a
+   timeout). `AddUrlSheet` extracts the first URL from the pasted text, fills the field and
+   probes it; it also listens for `captureUpdated` so the probed name/size/category update live.
+
+#### UI fixes
+
+4. **Download card** shows percent, `downloaded / total`, connection count, ETA and speed on
+   the card itself (`m-card__pct`, `m-card__stat-chip`, `m-card__speed`).
+5. **Details sheet**: real Status (with %), Speed (or Peak), Time left, Connections,
+   Added (`formatDate`), Peak, and a speed graph that is always rendered.
+6. **Tab switching**: removed the `AnimatePresence mode="wait"` exit/slide (the cause of the
+   black flash and overlapping titles); pages now swap instantly under the shared top bar.
+7. **First load**: the skeleton cards are gone; a single centered spinner shows only while
+   `bootstrap` answers, then the empty state directly.
+8. **Add URL**: the Clipboard button sits beside the address input (`.m-input-row`), never
+   overlapping the "Address" label.
+9. **Connections setting**: capped 1–16 with a proper −/+ stepper (`m-stepper`); the
+   `maxConnections` setting follows it.
+10. **Download path**: a standalone `Rism/` folder (`/storage/emulated/0/Rism` if writable,
+    else `Android/data/dev.prism.manager/files/Rism`), never `Download/Rism`. Stale
+    `…/Download/Rism` settings are auto-repaired on `bootstrap`/`confirm_capture`.
+11. **Direct card actions**: each download card exposes direct Pause/Resume, Delete, and More
+     actions buttons (plus a new `CardActionsSheet` quick-action sheet) in addition to swipe
+     gestures, so deleting or controlling a stuck download no longer requires opening Details.
+
+#### Verification
+
+* `npm run typecheck` (0 errors), `npm test` (**21/21 files, 150/150 tests**, incl. the new
+  `mobileFixes.test.ts` guarding all 11 fixes), `npx vite build --config vite.android.config.ts`.
+* Rust: `cargo test -p prism-engine --lib` (**98 passed**, incl. the real HTTPS test),
+  `cargo test -p prism-core --lib categories::tests::` + `rism_download_dir_sorts_apk_and_programs_and_completes`
+  (real HTTP downloads into `Rism/APK` & `Rism/Programs`), and `cargo check --target aarch64-linux-android`
+  for `prism-engine`, `prism-core` and the `prism-app` mobile shell (**0 errors**, NDK r27b).
+* **CI: GREEN** — run [#45](https://github.com/abapqlcm/prism-android/actions/runs/50074726252)
+  (commit `ba048f6`), including the new `http::client::tests::` HTTPS test step.
+* **Auto-release published**: [`v1.3.4-android.45`](https://github.com/abapqlcm/prism-android/releases/tag/v1.3.4-android.45)
+  with signed `Rism-v1.3.4-android.45-arm64-release.apk` (**24.35 MB**, `25,528,895` bytes — under 50 MB).
+
 ---
 
 ## Current status (updated after each step)
@@ -435,11 +512,12 @@ Fixed the Android download path failure (`create ./Programs: Read-only file syst
 | CI after Step 5 | ✅ run 49948494780 (commit `a04baca`) green — APK now contains the real React UI + Core-backed shell |
 | Native Android UI + Share Intent + Release CI | ✅ Step 6 — run `49967753171` (commit `deb425c`) **GREEN**; signed Release APK **24.16 MB** (`11.08 MB` zip artifact `prism-android-release-aarch64`) |
 | Rism rebrand + writable `Rism/` dir + 8 auto-categories + Auto GitHub Release | ✅ Step 7 — run `49977421101` (#42, commit `3b37504`) **GREEN**; real download test passed (`Rism/APK/` & `Rism/Programs/`); Release **24.17 MB** auto-published at `v1.3.4-android.42` |
+| Phone-test bug-fix round (TLS downloads, progress bar, clipboard, card/details/tabs/path/stepper) | ✅ Step 8 — run `50074726252` (#45, commit `ba048f6`) **GREEN**; 150/150 frontend tests + 98 Rust engine tests (incl. real HTTPS); Release **24.35 MB** auto-published at `v1.3.4-android.45` |
 
 ## Next step (for the next session)
 
 1. ✅ DONE — Step 3–5: CI green, repo cleaned, Core-backed mobile shell running on device.
 2. ✅ DONE — Step 6: Native touch-first Android mobile UI (`app/src/mobile/`), Android `ACTION_SEND` Share Intent, and stripped LTO/R8 Release APK (**24.16 MB**, artifact `prism-android-release-aarch64`, run `49967753171`).
-3. Next session: install `app-universal-release.apk` from run `49967753171` (uninstall the earlier debug build first because the signing key changed from debug to release) and test on-device: Bottom Navigation, FAB Add URL, Swipe gestures, Pull-to-Refresh, Share Intent from Chrome/Telegram, and Persian RTL layout.
+3. Next session: install the latest release APK from [`v1.3.4-android.45`](https://github.com/abapqlcm/prism-android/releases/tag/v1.3.4-android.45) (or the docs-update run right after it) and test on-device: real HTTPS downloads into `Rism/<Category>/`, progress bar, native Clipboard paste, direct card actions, details speed graph, tab switching, and 1–16 connections stepper.
 4. Continue Android-native capabilities per obstacle map: B1 (Foreground service + notification progress + wakelock for background downloads), B2 (SAF / MediaStore Downloads export), and optional persistent release signing secrets (`ANDROID_KEYSTORE_*`).
-5. Keep every feature port incremental: one capability per session, update this file each time.
+5. ✅ DONE — Step 8: all 11 phone-test bugs fixed and released (see above). Keep every feature port incremental: one capability per session, update this file each time.
