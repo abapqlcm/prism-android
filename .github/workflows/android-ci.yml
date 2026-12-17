@@ -46,6 +46,31 @@ jobs:
 
       # The runner image already ships the Android SDK & NDK with licenses accepted;
       # android-actions/setup-android@v3 breaks it with its legacy 'tools' request.
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('app/src-tauri/gen/android/**/*.gradle*', 'app/src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Configure Maven Central mirror (avoid 429 on shared runners)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-mirror.gradle << 'EOF'
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                  }
+              }
+              repositories {
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+              }
+          }
+          EOF
+
       - name: Set up Android SDK environment
         run: |
           ANDROID_HOME=/usr/local/lib/android/sdk
