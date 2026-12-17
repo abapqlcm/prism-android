@@ -140,13 +140,7 @@ export function MobileBottomNav({
             onClick={() => onSelect(item.id)}
           >
             <span className="m-nav__pill">
-              {active ? (
-                <motion.span
-                  layoutId="m-nav-indicator"
-                  className="m-nav__pill-bg"
-                  transition={{ type: "spring", stiffness: 460, damping: 34 }}
-                />
-              ) : null}
+              {active ? <span className="m-nav__pill-bg" /> : null}
               <Icon name={item.icon} size={22} strokeWidth={active ? 2.1 : 1.75} />
             </span>
             {item.id === "downloads" && activeDownloads > 0 ? (
@@ -167,20 +161,15 @@ export function MobileBottomNav({
   );
 }
 
-export function MobileFab({ onClick }: { onClick: () => void }) {
+export function MobileFab({ onClick, label }: { onClick: () => void; label?: string }) {
   return (
-    <motion.button
+    <button
       type="button"
       className="m-fab"
-      aria-label={t("Add URL")}
-      initial={{ scale: 0, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      exit={{ scale: 0, opacity: 0 }}
-      whileTap={{ scale: 0.88 }}
-      transition={{ type: "spring", stiffness: 420, damping: 26 }}
+      aria-label={label ?? t("Add URL")}
       onClick={onClick}
     >
       <Icon name="plus" size={26} strokeWidth={2.3} />
-    </motion.button>
+    </button>
   );
 }

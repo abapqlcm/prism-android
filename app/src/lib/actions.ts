@@ -116,4 +116,55 @@ export async function patchSettings(patch: DeepPartial<Settings>) {
   return s;
 }
 
+let pendingSettingsPatch: DeepPartial<Settings> = {};
+let pendingResolvers: Array<(s: Settings | undefined) => void> = [];
+let settingsFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let settingsWriteChain: Promise<void> = Promise.resolve();
+
+function mergeDeepPartial<T extends Record<string, unknown>>(target: T, source: Record<string, unknown>): T {
+  const out: Record<string, unknown> = { ...target };
+  for (const [k, v] of Object.entries(source)) {
+    if (v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object" && !Array.isArray(out[k])) {
+      out[k] = mergeDeepPartial(out[k] as Record<string, unknown>, v as Record<string, unknown>);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out as T;
+}
+
+/**
+ * Debounced settings writer for high-frequency mobile controls (sliders, hold-to-repeat).
+ * Applies optimistic state locally for instant 60fps feedback and persists once after inactivity.
+ */
+export function patchSettingsDebounced(patch: DeepPartial<Settings>, delayMs = 220): Promise<Settings | undefined> {
+  const cur = useApp.getState().settings;
+  if (cur) {
+    const optimistic = mergeDeepPartial(
+      cur as unknown as Record<string, unknown>,
+      patch as unknown as Record<string, unknown>,
+    ) as unknown as Settings;
+    useApp.getState().applySettings(optimistic);
+  }
+  pendingSettingsPatch = mergeDeepPartial(
+    pendingSettingsPatch as unknown as Record<string, unknown>,
+    patch as unknown as Record<string, unknown>,
+  );
+  if (settingsFlushTimer) clearTimeout(settingsFlushTimer);
+  return new Promise((resolve) => {
+    pendingResolvers.push(resolve);
+    settingsFlushTimer = setTimeout(() => {
+      settingsFlushTimer = null;
+      const toSend = pendingSettingsPatch;
+      const resolvers = pendingResolvers;
+      pendingSettingsPatch = {};
+      pendingResolvers = [];
+      settingsWriteChain = settingsWriteChain.then(async () => {
+        const saved = await patchSettings(toSend);
+        for (const r of resolvers) r(saved);
+      });
+    }, delayMs);
+  });
+}
+
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? U[] : T[K] extends object ? DeepPartial<T[K]> : T[K] };

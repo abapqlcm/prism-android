@@ -348,6 +348,7 @@ export const api = {
   mobileRequestAndroidPermission: (permission: "notifications" | "storage" | "installPackages") =>
     invoke<boolean>("mobile_request_android_permission", { permission }),
   mobileOpenAppSettings: () => invoke<void>("mobile_open_app_settings"),
+  mobilePickDownloadFolder: () => invoke<string | null>("mobile_pick_download_folder"),
   mobileVibrateHaptic: (style: "light" | "success" | "warning" | "error") =>
     invoke<void>("mobile_vibrate_haptic", { style }),
   mobileSyncDownloadService: (args: {
@@ -367,6 +368,8 @@ export interface AndroidPermissionStates {
   notifications?: boolean;
   storage?: boolean;
   installPackages?: boolean;
+  storageMode?: "granted" | "saf" | "mediastore";
+  downloadDir?: string;
 }
 
 

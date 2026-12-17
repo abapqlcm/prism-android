@@ -757,8 +757,16 @@ impl Core {
             .ok_or_else(|| anyhow!("capture expired"))?;
         let mut n = pending.item;
         let info = pending.info;
-        let save_dir = d.save_dir.clone().unwrap_or(info.save_dir.clone());
         let category = d.category.clone().unwrap_or(info.category.clone());
+        let save_dir = match d.save_dir.clone() {
+            Some(dir) => dir,
+            None if n.save_dir.is_some() => info.save_dir.clone(),
+            None if category != info.category => {
+                let settings = self.settings();
+                self.resolve_save_dir(&settings, &category)
+            }
+            None => info.save_dir.clone(),
+        };
         if d.remember_dir {
             let mut cat = self
                 .0

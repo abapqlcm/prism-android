@@ -1,6 +1,5 @@
 // Categories tab: browse categories with live counts, drill into items, add/edit custom categories.
 
-import { motion } from "motion/react";
 import { Icon } from "../design/icons";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
@@ -29,17 +28,14 @@ export function CategoriesPage({ onRefresh }: { onRefresh: () => Promise<void> }
         />
       ) : (
         <div className="m-card-list">
-          {categories.map((cat, idx) => {
+          {categories.map((cat) => {
             const catItems = Object.values(itemsMap).filter((i) => !i.trashed && i.category === cat.id);
             const totalSize = catItems.reduce((sum, i) => sum + (i.size ?? i.downloaded ?? 0), 0);
             const iconName = categoryIcon(cat);
             const label = displayName(cat.name);
             return (
-              <motion.div
+              <div
                 key={cat.id}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.24, delay: Math.min(idx, 7) * 0.03, ease: [0.22, 1, 0.36, 1] }}
                 className="m-entity-card"
                 style={{ cursor: "pointer" }}
                 onClick={() => openCategoryItems(cat, label)}
@@ -78,7 +74,7 @@ export function CategoriesPage({ onRefresh }: { onRefresh: () => Promise<void> }
                     ) : null}
                   </div>
                 ) : null}
-              </motion.div>
+              </div>
             );
           })}
         </div>

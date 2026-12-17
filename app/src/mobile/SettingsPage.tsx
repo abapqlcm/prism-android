@@ -1,15 +1,13 @@
-// Mobile Settings tab: clean grouped Android preferences, zero desktop-only noise.
+// Mobile Settings tab: clean grouped Android preferences, smooth 1–32 connections control,
+// scoped SAF folder picker/viewer, accurate permission labels, and debounced writes.
 
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../design/icons";
-import { LANGUAGES } from "../lib/i18n";
-import { formatBytes } from "../lib/format";
-import { t } from "../lib/i18n";
-import { parseRate } from "../lib/format";
-import { patchSettings } from "../lib/actions";
-import { api } from "../lib/api";
-import type { AndroidPermissionStates } from "../lib/api";
-import { useApp } from "../lib/store";
+import { patchSettings, patchSettingsDebounced } from "../lib/actions";
+import { api, type AndroidPermissionStates } from "../lib/api";
+import { formatBytes, parseRate } from "../lib/format";
+import { LANGUAGES, t } from "../lib/i18n";
+import { resolveMotion, resolveTheme, useApp } from "../lib/store";
 import { toast } from "../lib/ui";
 import { haptic } from "./haptics";
 import {
@@ -30,6 +28,228 @@ const ACCENTS = [
   { id: "graphite", color: "#9ba1b4" },
 ] as const;
 
+const MAX_CONNS = 32;
+const MIN_CONNS = 1;
+const CONN_PRESETS = [4, 8, 16, 32] as const;
+const SNAP_THRESHOLD = 1;
+
+export function snapConnectionsValue(raw: number): number {
+  const clamped = Math.max(MIN_CONNS, Math.min(MAX_CONNS, Math.round(raw)));
+  for (const preset of CONN_PRESETS) {
+    if (Math.abs(clamped - preset) <= SNAP_THRESHOLD) return preset;
+  }
+  return clamped;
+}
+
+interface ConnectionsControlProps {
+  value: number;
+  onPreview: (next: number) => void;
+  onCommit: (next: number) => void;
+}
+
+/**
+ * Touch-friendly 1–32 connections control: smooth range slider with preset snap,
+ * one-tap preset chips (4 / 8 / 16 / 32), and hold-to-repeat +/- buttons.
+ * Local preview state updates at 60fps and persists once debounced.
+ */
+const ConnectionsControl = memo(function ConnectionsControl({
+  value,
+  onPreview,
+  onCommit,
+}: ConnectionsControlProps) {
+  const [localVal, setLocalVal] = useState(() => Math.max(MIN_CONNS, Math.min(MAX_CONNS, value || 8)));
+  const draggingRef = useRef(false);
+  const latestRef = useRef(localVal);
+  const lastPresetRef = useRef<number | null>(null);
+  const repeatTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const repeatIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (!draggingRef.current) {
+      const clamped = Math.max(MIN_CONNS, Math.min(MAX_CONNS, value || 8));
+      latestRef.current = clamped;
+      setLocalVal(clamped);
+    }
+  }, [value]);
+
+  useEffect(() => {
+    return () => {
+      if (repeatTimeoutRef.current) clearTimeout(repeatTimeoutRef.current);
+      if (repeatIntervalRef.current) clearInterval(repeatIntervalRef.current);
+    };
+  }, []);
+
+  const updateLocal = useCallback(
+    (raw: number, commitNow = false) => {
+      const snapped = snapConnectionsValue(raw);
+      const isPreset = (CONN_PRESETS as readonly number[]).includes(snapped);
+      if (isPreset && lastPresetRef.current !== snapped) {
+        lastPresetRef.current = snapped;
+        haptic("light");
+      } else if (!isPreset) {
+        lastPresetRef.current = null;
+      }
+      latestRef.current = snapped;
+      setLocalVal(snapped);
+      onPreview(snapped);
+      if (commitNow) onCommit(snapped);
+    },
+    [onPreview, onCommit],
+  );
+
+  const stopRepeat = useCallback(() => {
+    if (repeatTimeoutRef.current) {
+      clearTimeout(repeatTimeoutRef.current);
+      repeatTimeoutRef.current = null;
+    }
+    if (repeatIntervalRef.current) {
+      clearInterval(repeatIntervalRef.current);
+      repeatIntervalRef.current = null;
+    }
+  }, []);
+
+  const startRepeat = useCallback(
+    (delta: number) => {
+      stopRepeat();
+      draggingRef.current = true;
+      updateLocal(latestRef.current + delta, false);
+      repeatTimeoutRef.current = setTimeout(() => {
+        repeatIntervalRef.current = setInterval(() => {
+          const next = Math.max(MIN_CONNS, Math.min(MAX_CONNS, latestRef.current + delta));
+          if (next === latestRef.current) {
+            stopRepeat();
+            return;
+          }
+          updateLocal(next, false);
+        }, 65);
+      }, 320);
+    },
+    [stopRepeat, updateLocal],
+  );
+
+  const finishInteraction = useCallback(() => {
+    stopRepeat();
+    if (draggingRef.current) {
+      draggingRef.current = false;
+      onCommit(latestRef.current);
+    }
+  }, [stopRepeat, onCommit]);
+
+  const sliderPct = ((localVal - MIN_CONNS) / (MAX_CONNS - MIN_CONNS)) * 100;
+
+  return (
+    <div className="m-conn-control">
+      <div className="m-conn-control__top">
+        <span className="m-row__icon" aria-hidden="true">
+          <Icon name="activity" size={19} />
+        </span>
+        <div className="m-conn-control__meta">
+          <span className="m-row__title">{t("Connections per download")}</span>
+          <span className="m-row__desc">1–32</span>
+        </div>
+        <span className="m-conn-control__badge m-tnum" aria-live="polite">
+          {localVal}
+        </span>
+      </div>
+
+      <div className="m-conn-slider-row">
+        <button
+          type="button"
+          className="m-stepper__btn"
+          aria-label={t("Connections per download")}
+          disabled={localVal <= MIN_CONNS}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            startRepeat(-1);
+          }}
+          onPointerUp={finishInteraction}
+          onPointerLeave={finishInteraction}
+          onPointerCancel={finishInteraction}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              updateLocal(latestRef.current - 1, true);
+            }
+          }}
+        >
+          <Icon name="minus" size={15} />
+        </button>
+        <input
+          type="range"
+          className="m-range"
+          min={MIN_CONNS}
+          max={MAX_CONNS}
+          step={1}
+          value={localVal}
+          aria-label={t("Connections per download")}
+          aria-valuenow={localVal}
+          aria-valuemin={MIN_CONNS}
+          aria-valuemax={MAX_CONNS}
+          style={{ "--range-pct": `${sliderPct}%` } as React.CSSProperties}
+          onPointerDown={() => {
+            draggingRef.current = true;
+          }}
+          onChange={(e) => {
+            draggingRef.current = true;
+            updateLocal(Number(e.target.value), false);
+          }}
+          onPointerUp={finishInteraction}
+          onPointerCancel={finishInteraction}
+          onBlur={finishInteraction}
+        />
+        <button
+          type="button"
+          className="m-stepper__btn"
+          aria-label={t("Connections per download")}
+          disabled={localVal >= MAX_CONNS}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            startRepeat(1);
+          }}
+          onPointerUp={finishInteraction}
+          onPointerLeave={finishInteraction}
+          onPointerCancel={finishInteraction}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              updateLocal(latestRef.current + 1, true);
+            }
+          }}
+        >
+          <Icon name="plus" size={15} />
+        </button>
+      </div>
+
+      <div className="m-conn-presets" role="group" aria-label={t("Connections per download")}>
+        {CONN_PRESETS.map((preset) => {
+          const active = localVal === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              className={`m-conn-preset m-tnum${active ? " is-active" : ""}`}
+              aria-pressed={active}
+              onClick={() => {
+                draggingRef.current = false;
+                lastPresetRef.current = preset;
+                haptic("light");
+                latestRef.current = preset;
+                setLocalVal(preset);
+                onPreview(preset);
+                onCommit(preset);
+              }}
+            >
+              {preset}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
 export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) {
   const settings = useApp((s) => s.settings);
   const version = useApp((s) => s.version);
@@ -39,13 +259,44 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
   const [speedInput, setSpeedInput] = useState("");
   const [editingSpeed, setEditingSpeed] = useState(false);
   const [perms, setPerms] = useState<AndroidPermissionStates | null>(null);
+  const [themeTick, setThemeTick] = useState(0);
 
   useEffect(() => {
-    if (!dataDir) return;
-    const probeDir = useApp.getState().settings?.downloads.defaultDir || dataDir;
-    void api.freeSpace(probeDir).then((b) => (b != null ? setFreeBytes(b) : api.freeSpace(dataDir).then(setFreeBytes))).catch(() => undefined);
-    void api.mobileGetPermissionStates().then(setPerms).catch(() => undefined);
+    let alive = true;
+    const loadInfo = () => {
+      const probeDir = useApp.getState().settings?.downloads.defaultDir || dataDir;
+      if (probeDir) {
+        void api
+          .freeSpace(probeDir)
+          .then((b) => (alive ? (b != null ? setFreeBytes(b) : api.freeSpace(dataDir).then(setFreeBytes)) : undefined))
+          .catch(() => undefined);
+      }
+      void api.mobileGetPermissionStates().then((st) => {
+        if (alive) setPerms(st);
+      }).catch(() => undefined);
+    };
+    loadInfo();
+    const onFocus = () => loadInfo();
+    const onTheme = () => setThemeTick((n) => n + 1);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("rism:resume", onFocus);
+    const darkMq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    darkMq?.addEventListener?.("change", onTheme);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("rism:resume", onFocus);
+      darkMq?.removeEventListener?.("change", onTheme);
+    };
   }, [dataDir]);
+
+  const handlePreviewConnections = useCallback((next: number) => {
+    void patchSettingsDebounced({ downloads: { defaultConnections: next, maxConnections: next } }, 260);
+  }, []);
+
+  const handleCommitConnections = useCallback((next: number) => {
+    void patchSettingsDebounced({ downloads: { defaultConnections: next, maxConnections: next } }, 120);
+  }, []);
 
   if (!settings) {
     return (
@@ -60,15 +311,17 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
   const c = settings.connection;
   const a = settings.appearance;
   const snd = settings.sounds;
+  void themeTick;
+  const effectiveTheme = resolveTheme(a.theme);
+  const effectiveMotion = resolveMotion(a.motion);
 
   const currentSpeedText = d.speedLimit > 0 ? formatBytes(d.speedLimit) + "/s" : t("Unlimited");
-  const maxConns = 32;
-  const clampedConns = Math.max(1, Math.min(maxConns, d.defaultConnections || 8));
+  const clampedConns = Math.max(MIN_CONNS, Math.min(MAX_CONNS, d.defaultConnections || 8));
+  const downloadDir = d.defaultDir || "/storage/emulated/0/Download/Rism";
 
-  const setConnections = (nextRaw: number) => {
+  const openFolderActions = () => {
     haptic("light");
-    const next = Math.max(1, Math.min(maxConns, nextRaw));
-    void patchSettings({ downloads: { defaultConnections: next, maxConnections: next } });
+    openSheet({ kind: "folder" });
   };
 
   const saveSpeedLimit = () => {
@@ -88,10 +341,14 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
 
   return (
     <PullToRefresh onRefresh={onRefresh}>
-      <div className="m-card-list" style={{ gap: 18 }}>
+      <div className="m-card-list m-settings-list" style={{ gap: 18 }}>
         {/* Appearance */}
         <SectionCard title={t("Appearance")}>
-          <SettingRow icon="moon" title={t("Theme")} />
+          <SettingRow
+            icon="moon"
+            title={t("Theme")}
+            value={effectiveTheme === "dark" ? t("Dark") : t("Light")}
+          />
           <div className="m-swatches" style={{ paddingTop: 0 }}>
             {(["dark", "light", "system"] as const).map((mode) => (
               <button
@@ -99,7 +356,10 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
                 type="button"
                 className={`m-pill-opt${a.theme === mode ? " is-active" : ""}`}
                 style={{ flex: 1, justifyContent: "center" }}
-                onClick={() => void patchSettings({ appearance: { theme: mode } })}
+                onClick={() => {
+                  haptic("light");
+                  void patchSettings({ appearance: { theme: mode } });
+                }}
               >
                 <span>{mode === "dark" ? t("Dark") : mode === "light" ? t("Light") : t("System")}</span>
               </button>
@@ -116,14 +376,21 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
                   aria-label={acc.id}
                   className={`m-swatch${active ? " is-active" : ""}`}
                   style={{ background: acc.color }}
-                  onClick={() => void patchSettings({ appearance: { accent: acc.id } })}
+                  onClick={() => {
+                    haptic("light");
+                    void patchSettings({ appearance: { accent: acc.id } });
+                  }}
                 >
                   {active ? <Icon name="check" size={16} strokeWidth={2.5} /> : null}
                 </button>
               );
             })}
           </div>
-          <SettingRow icon="bolt" title={t("Motion")} />
+          <SettingRow
+            icon="bolt"
+            title={t("Motion")}
+            value={effectiveMotion === "reduced" ? t("Reduced") : t("Full")}
+          />
           <div className="m-swatches" style={{ paddingTop: 0, paddingBottom: 14 }}>
             {(["system", "full", "reduced"] as const).map((m) => (
               <button
@@ -131,7 +398,10 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
                 type="button"
                 className={`m-pill-opt${a.motion === m ? " is-active" : ""}`}
                 style={{ flex: 1, justifyContent: "center" }}
-                onClick={() => void patchSettings({ appearance: { motion: m } })}
+                onClick={() => {
+                  haptic("light");
+                  void patchSettings({ appearance: { motion: m } });
+                }}
               >
                 <span>{m === "system" ? t("System") : m === "full" ? t("Full") : t("Reduced")}</span>
               </button>
@@ -144,11 +414,9 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           <SettingRow
             icon="folder"
             title={t("Download folder")}
-            description={d.defaultDir || "/storage/emulated/0/Download/Rism"}
-            onClick={() => {
-              haptic("light");
-              void api.openPath(d.defaultDir || "/storage/emulated/0/Download/Rism").catch(() => undefined);
-            }}
+            description={downloadDir}
+            value={t("Open folder")}
+            onClick={openFolderActions}
           />
           <SettingRow
             icon="bolt"
@@ -161,39 +429,10 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
               void patchSettings({ downloads: { maxSimultaneous: next } });
             }}
           />
-          <SettingRow
-            icon="activity"
-            title={t("Connections per download")}
-            description="1–32"
-            right={
-              <div className="m-stepper">
-                <button
-                  type="button"
-                  className="m-stepper__btn"
-                  aria-label={t("Connections per download")}
-                  disabled={clampedConns <= 1}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConnections(clampedConns - 1);
-                  }}
-                >
-                  <Icon name="minus" size={15} />
-                </button>
-                <span className="m-stepper__val m-tnum">{clampedConns}</span>
-                <button
-                  type="button"
-                  className="m-stepper__btn"
-                  aria-label={t("Connections per download")}
-                  disabled={clampedConns >= maxConns}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConnections(clampedConns + 1);
-                  }}
-                >
-                  <Icon name="plus" size={15} />
-                </button>
-              </div>
-            }
+          <ConnectionsControl
+            value={clampedConns}
+            onPreview={handlePreviewConnections}
+            onCommit={handleCommitConnections}
           />
           <SettingRow
             icon="speed-limiter"
@@ -208,7 +447,7 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
             }
             onClick={() => {
               setSpeedInput(d.speedLimit > 0 ? formatBytes(d.speedLimit) + "/s" : "");
-              setEditingSpeed(true);
+              setEditingSpeed((v) => !v);
             }}
           />
           {editingSpeed ? (
@@ -274,37 +513,49 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           />
         </SectionCard>
 
-        {/* Permissions */}
+        {/* Permissions (describes setting state — never shows download "Completed") */}
         {perms ? (
-          <SectionCard title={t("Notifications")}>
+          <SectionCard title={t("System")}>
             <SettingRow
               icon="bell"
               title={t("Notifications")}
-              value={perms.notifications ? t("Completed") : t("Allow")}
+              description={perms.notifications ? t("System notifications") : t("Off")}
+              value={perms.notifications ? t("Active") : t("Allow")}
               onClick={() => {
                 haptic("light");
-                void (perms.notifications ? api.mobileOpenAppSettings() : api.mobileRequestAndroidPermission("notifications"))
-                  .finally(() => api.mobileGetPermissionStates().then(setPerms).catch(() => undefined));
+                if (perms.notifications) {
+                  void api.mobileOpenAppSettings();
+                } else {
+                  openSheet({ kind: "permissionPrompt", permission: "notifications" });
+                }
               }}
             />
             <SettingRow
               icon="folder"
               title={t("Download folder")}
-              value={perms.storage ? t("Completed") : t("Allow")}
+              description={downloadDir}
+              value={perms.storage ? t("Ready") : t("Allow")}
               onClick={() => {
                 haptic("light");
-                void (perms.storage ? api.mobileOpenAppSettings() : api.mobileRequestAndroidPermission("storage"))
-                  .finally(() => api.mobileGetPermissionStates().then(setPerms).catch(() => undefined));
+                if (perms.storage) {
+                  openSheet({ kind: "folder" });
+                } else {
+                  openSheet({ kind: "permissionPrompt", permission: "storage" });
+                }
               }}
             />
             <SettingRow
               icon="programs"
-              title="APK"
-              value={perms.installPackages ? t("Completed") : t("Allow")}
+              title={t("APK")}
+              description={perms.installPackages ? t("Ready") : t("Settings")}
+              value={perms.installPackages ? t("Active") : t("Allow")}
               onClick={() => {
                 haptic("light");
-                void (perms.installPackages ? api.mobileOpenAppSettings() : api.mobileRequestAndroidPermission("installPackages"))
-                  .finally(() => api.mobileGetPermissionStates().then(setPerms).catch(() => undefined));
+                if (perms.installPackages) {
+                  void api.mobileOpenAppSettings();
+                } else {
+                  openSheet({ kind: "permissionPrompt", permission: "installPackages" });
+                }
               }}
             />
           </SectionCard>

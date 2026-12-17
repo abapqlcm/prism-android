@@ -6,7 +6,7 @@ import { Icon } from "../design/icons";
 import type { IconName } from "../design/icons/names";
 import { formatClock, formatSpeed } from "../lib/format";
 import { fileVisual, type ProgressState } from "../lib/present";
-import { useApp } from "../lib/store";
+import { isReducedMotion, resolveMotion, useApp } from "../lib/store";
 import type { DownloadItem } from "../lib/types";
 
 export function MobileSwitch({
@@ -48,7 +48,8 @@ export function AnimatedNumber({
   format: (n: number) => string;
   className?: string;
 }) {
-  const reduced = useApp((s) => s.settings?.appearance.motion === "reduced");
+  const motionPref = useApp((s) => s.settings?.appearance.motion);
+  const reduced = motionPref ? isReducedMotion(resolveMotion(motionPref)) : false;
   const [shown, setShown] = useState(value);
   const currentRef = useRef(value);
 

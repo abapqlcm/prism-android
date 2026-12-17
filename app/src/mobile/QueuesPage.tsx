@@ -1,7 +1,6 @@
 // Queues tab: start/stop queues, inspect progress, create/edit/delete queues.
 
 import { useState } from "react";
-import { motion } from "motion/react";
 import { Icon } from "../design/icons";
 import { api } from "../lib/api";
 import { formatBytes, formatSpeed } from "../lib/format";
@@ -50,7 +49,7 @@ export function QueuesPage({ onRefresh }: { onRefresh: () => Promise<void> }) {
         />
       ) : (
         <div className="m-card-list">
-          {queues.map((q, idx) => {
+          {queues.map((q) => {
             const qItems = Object.values(itemsMap).filter((i) => !i.trashed && i.queueId === q.id);
             const doneCount = qItems.filter((i) => i.status === "completed").length;
             const activeCount = qItems.filter((i) => isActive(progressMap[i.id]?.status ?? i.status)).length;
@@ -59,11 +58,8 @@ export function QueuesPage({ onRefresh }: { onRefresh: () => Promise<void> }) {
             const frac = qItems.length > 0 ? doneCount / qItems.length : 0;
             const label = displayName(q.name);
             return (
-              <motion.div
+              <div
                 key={q.id}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.24, delay: Math.min(idx, 6) * 0.035, ease: [0.22, 1, 0.36, 1] }}
                 className="m-entity-card"
               >
                 <div
@@ -139,7 +135,7 @@ export function QueuesPage({ onRefresh }: { onRefresh: () => Promise<void> }) {
                     </button>
                   ) : null}
                 </div>
-              </motion.div>
+              </div>
             );
           })}
         </div>

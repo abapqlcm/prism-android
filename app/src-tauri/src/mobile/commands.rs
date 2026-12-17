@@ -61,21 +61,26 @@ pub(crate) fn ensure_writable_download_dir(app: &AppHandle) -> PathBuf {
         let _ = app;
         let resolved = android_jni::resolve_default_download_dir();
         let p = PathBuf::from(&resolved);
-        if p.is_absolute() {
+        if p.is_absolute() && p.to_string_lossy().contains("/Download/Rism") {
             let _ = std::fs::create_dir_all(&p);
-            return p;
+            p
+        } else {
+            PathBuf::from("/storage/emulated/0/Download/Rism")
         }
     }
-    let fallback = app
-        .path()
-        .download_dir()
-        .ok()
-        .filter(|p| p.is_absolute())
-        .or_else(|| app.path().app_data_dir().ok().map(|d| d.join("Downloads")))
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| std::env::temp_dir().join("Rism"));
-    let _ = std::fs::create_dir_all(&fallback);
-    fallback
+    #[cfg(not(target_os = "android"))]
+    {
+        let fallback = app
+            .path()
+            .download_dir()
+            .ok()
+            .filter(|p| p.is_absolute())
+            .or_else(|| app.path().app_data_dir().ok().map(|d| d.join("Downloads")))
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| std::env::temp_dir().join("Rism"));
+        let _ = std::fs::create_dir_all(&fallback);
+        fallback
+    }
 }
 
 /// `true` when `dir` is writable on disk right now (direct file access, not MediaStore-only).
@@ -140,6 +145,7 @@ fn android_default_dir() -> PathBuf {
         if p.is_absolute() {
             return p;
         }
+        return PathBuf::from("/storage/emulated/0/Download/Rism");
     }
     prism_core::paths::default_download_dir()
 }
@@ -1256,7 +1262,9 @@ pub async fn get_permission_states() -> CmdResult<serde_json::Value> {
             "sdkInt": 35,
             "notifications": true,
             "storage": true,
-            "installPackages": true
+            "installPackages": true,
+            "storageMode": "saf",
+            "downloadDir": "/storage/emulated/0/Download/Rism"
         }))
     }
 }
@@ -1286,6 +1294,24 @@ pub async fn open_app_settings() -> CmdResult<()> {
         let _ = tauri::async_runtime::spawn_blocking(android_jni::open_app_settings).await;
     }
     Ok(())
+}
+
+/// Opens Android's Storage Access Framework folder picker (OpenDocumentTree) so the user can
+/// choose a download folder without ever triggering an APK-installer chooser.
+#[tauri::command]
+pub async fn pick_download_folder() -> CmdResult<Option<String>> {
+    #[cfg(target_os = "android")]
+    {
+        let picked = tauri::async_runtime::spawn_blocking(android_jni::pick_download_folder)
+            .await
+            .ok()
+            .flatten();
+        Ok(picked)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(None)
+    }
 }
 
 #[tauri::command]
@@ -1437,6 +1463,11 @@ pub async fn mobile_request_android_permission(permission: String) -> CmdResult<
 #[tauri::command]
 pub async fn mobile_open_app_settings() -> CmdResult<()> {
     open_app_settings().await
+}
+
+#[tauri::command]
+pub async fn mobile_pick_download_folder() -> CmdResult<Option<String>> {
+    pick_download_folder().await
 }
 
 #[tauri::command]
@@ -1744,6 +1775,19 @@ mod android_jni {
             env.call_static_method(cls, "openAppSettings", "()Z", &[]).ok()?.z().ok()
         })
         .unwrap_or(false)
+    }
+
+    pub fn pick_download_folder() -> Option<String> {
+        with_env(|env, ctx| {
+            call_static_string_with_str(
+                env,
+                ctx,
+                "pickDownloadFolder",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                "",
+            )
+        })
+        .filter(|s| !s.is_empty())
     }
 
     pub fn vibrate_haptic(style: &str) -> bool {

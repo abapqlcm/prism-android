@@ -61,6 +61,31 @@ const ACTIVE: Status[] = ["connecting", "downloading", "retrying", "processing"]
 
 export const isActive = (s: Status) => ACTIVE.includes(s);
 
+export function systemPrefersDark(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return true;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+export function systemPrefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function resolveTheme(pref: "system" | "dark" | "light" | undefined, sysDark = systemPrefersDark()): "dark" | "light" {
+  if (pref === "dark" || pref === "light") return pref;
+  return sysDark ? "dark" : "light";
+}
+
+export function resolveMotion(pref: "system" | "full" | "reduced" | undefined, sysReduced = systemPrefersReducedMotion()): "full" | "reduced" {
+  if (pref === "reduced") return "reduced";
+  if (pref === "full") return "full";
+  return sysReduced ? "reduced" : "full";
+}
+
+export function isReducedMotion(resolved: "full" | "reduced"): boolean {
+  return resolved === "reduced";
+}
+
 /** Categories shown in the UI (#216): off hides them in the sidebar, the download windows, the
  * details and under file names. Downloads still get one, for their folder. */
 export const useCategoriesShown = (): boolean => useApp((s) => s.settings?.appearance.showCategories ?? true);
@@ -111,8 +136,11 @@ export const useApp = create<AppState>((set, get) => ({
         ? { view: { kind: "status" as const, id: "unfinished" as const } }
         : {}),
     });
+    // Apply theme/motion and attach the core event listener BEFORE flipping ready=true
+    // so itemsAdded / progress / completed events emitted right after bootstrap are never missed.
     applyAppearance(boot.settings);
     await onCoreEvent(handleEvent);
+    set({ ready: true });
   },
 
   setView: (view) => set({ view, selection: [], anchor: null }),
@@ -215,10 +243,10 @@ export function handleEvent(e: CoreEvent) {
 let nativeMaterial = true;
 
 export function applyAppearance(s: Settings) {
+  if (typeof document === "undefined") return;
   const root = document.documentElement;
   const a = s.appearance;
-  const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
-  const theme = a.theme === "system" ? (systemDark ? "dark" : "light") : a.theme;
+  const theme = resolveTheme(a.theme);
   root.dataset.theme = theme;
   // A custom accent sets the same tokens a preset does, on the root itself.
   const custom = a.accent === "custom" ? parseHex(a.customAccent) : null;
@@ -226,8 +254,7 @@ export function applyAppearance(s: Settings) {
   setCustomAccent(root, custom, theme === "light" ? "light" : "dark");
   root.dataset.density = a.density;
   root.classList.toggle("no-blur", a.reduceTransparency);
-  const reduced =
-    a.motion === "reduced" || (a.motion === "system" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  const reduced = isReducedMotion(resolveMotion(a.motion));
   root.classList.toggle("reduce-motion", !!reduced);
   root.classList.toggle("window-material", a.windowMaterial && nativeMaterial);
   root.classList.toggle("system-frame", !!a.systemTitleBar);
@@ -236,6 +263,10 @@ export function applyAppearance(s: Settings) {
 
 if (typeof window !== "undefined") {
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", () => {
+    const s = useApp.getState().settings;
+    if (s) applyAppearance(s);
+  });
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener?.("change", () => {
     const s = useApp.getState().settings;
     if (s) applyAppearance(s);
   });

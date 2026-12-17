@@ -50,7 +50,7 @@ export const DownloadCard = memo(function DownloadCard({
   progress,
   categories,
   inTrash,
-  index,
+  index: _index,
   actions,
 }: Props) {
   const st = statusView(item, progress);
@@ -238,15 +238,10 @@ export const DownloadCard = memo(function DownloadCard({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14, scale: 0.985 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.95 }}
-      transition={{
-        type: "spring",
-        stiffness: 380,
-        damping: 30,
-        delay: Math.min(index, 6) * 0.028,
-      }}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
     >
       <SwipeableCard
         leftLabel={t("Delete")}

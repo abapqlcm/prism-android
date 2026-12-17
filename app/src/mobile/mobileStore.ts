@@ -17,6 +17,7 @@ export type MobileSheet =
   | { kind: "stats" }
   | { kind: "confirmDelete"; ids: string[]; trash: boolean }
   | { kind: "speedLimit" }
+  | { kind: "folder" }
   | { kind: "permissionPrompt"; permission: "notifications" | "storage" | "installPackages"; itemId?: string };
 
 interface MobileUiState {
@@ -29,6 +30,8 @@ interface MobileUiState {
   filterLabel: string | null;
   filterStatus: DownloadFilter;
   searchOpen: boolean;
+  pendingInstallItemId: string | null;
+  pendingInstallFileName: string | null;
   sheet: MobileSheet | null;
   setFilterStatus: (f: DownloadFilter) => void;
   openQueueItems: (q: Queue, label: string) => void;
@@ -36,6 +39,7 @@ interface MobileUiState {
   openTrash: () => void;
   clearDrillDown: () => void;
   setSearchOpen: (open: boolean) => void;
+  setPendingInstall: (itemId: string | null, fileName?: string | null) => void;
   openSheet: (sheet: MobileSheet) => void;
   closeSheet: () => void;
 }
@@ -49,6 +53,8 @@ export const useMobileUi = create<MobileUiState>((set) => ({
   filterLabel: null,
   filterStatus: "all",
   searchOpen: false,
+  pendingInstallItemId: null,
+  pendingInstallFileName: null,
   sheet: null,
   setFilterStatus: (filterStatus) => set({ filterStatus }),
   openQueueItems: (q, label) =>
@@ -89,6 +95,8 @@ export const useMobileUi = create<MobileUiState>((set) => ({
       filterLabel: null,
     }),
   setSearchOpen: (searchOpen) => set({ searchOpen }),
+  setPendingInstall: (pendingInstallItemId, pendingInstallFileName = null) =>
+    set({ pendingInstallItemId, pendingInstallFileName }),
   openSheet: (sheet) => set({ sheet }),
   closeSheet: () => set({ sheet: null }),
 }));

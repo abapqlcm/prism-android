@@ -1,14 +1,15 @@
-// Bottom sheet for adding a single download URL (with stable layout, duplicate warning, native clipboard & Share Intent).
+// Bottom sheet for adding a single download URL (stable layout, single File name field,
+// duplicate warning, native clipboard, Share Intent, guaranteed store sync & human error toasts).
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../design/icons";
 import { api, onCoreEvent, type CaptureDecision } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { displayName, statusView } from "../lib/present";
-import { useApp } from "../lib/store";
+import { isActive, useApp } from "../lib/store";
 import type { CaptureInfo, Category, DownloadItem, Queue, StartMode } from "../lib/types";
-import { toast } from "../lib/ui";
+import { humanizeError, toast } from "../lib/ui";
 import { readClipboardText } from "../lib/win";
 import { BottomSheet } from "./BottomSheet";
 import { haptic } from "./haptics";
@@ -46,6 +47,14 @@ export function AddUrlSheet({
   const [error, setError] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
 
+  const captureIdRef = useRef<string | null>(null);
+  const userEditedNameRef = useRef(false);
+  const probedUrlRef = useRef<string>("");
+
+  useEffect(() => {
+    captureIdRef.current = capture?.id ?? null;
+  }, [capture]);
+
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -54,7 +63,9 @@ export function AddUrlSheet({
       if (!active || ev.type !== "captureUpdated") return;
       setCapture((prev) => {
         if (!prev || prev.id !== ev.payload.id) return prev;
-        if (ev.payload.fileName) setFileName(ev.payload.fileName);
+        if (!userEditedNameRef.current && ev.payload.fileName) {
+          setFileName(ev.payload.fileName);
+        }
         if (ev.payload.category) setCategory(ev.payload.category);
         return ev.payload;
       });
@@ -68,9 +79,67 @@ export function AddUrlSheet({
     };
   }, [open]);
 
+  const probeUrl = useCallback(async (target: string): Promise<CaptureInfo | null> => {
+    const clean = target.trim();
+    if (!clean) return null;
+    probedUrlRef.current = clean;
+    userEditedNameRef.current = false;
+    setError(null);
+    setProbing(true);
+    try {
+      if (captureIdRef.current) {
+        const prevId = captureIdRef.current;
+        captureIdRef.current = null;
+        void api.cancelCapture(prevId).catch(() => undefined);
+      }
+      const info = await api.addUrl({ url: clean });
+      // Ignore stale probe response if user already edited or closed the URL
+      if (probedUrlRef.current !== clean) {
+        void api.cancelCapture(info.id).catch(() => undefined);
+        return null;
+      }
+      setCapture(info);
+      setFileName(info.fileName || "");
+      setCategory(info.category || "");
+      setDuplicateDismissed(false);
+      if (settings && !settings.general.showCaptureDialog && info.fileName && !info.already) {
+        const startMode: StartMode = settings.downloads.autoStart ? { type: "now" } : { type: "later" };
+        const added = await api.confirmCapture({
+          id: info.id,
+          fileName: info.fileName,
+          category: info.category,
+          mode: startMode,
+        });
+        syncAddedItemToStore(added, startMode.type !== "later");
+        setCapture(null);
+        captureIdRef.current = null;
+        haptic("success");
+        toast(t("Added"), { kind: "success", body: added.fileName || info.fileName, ms: 2200 });
+        onAdded();
+        onClose();
+        return null;
+      }
+      return info;
+    } catch (e) {
+      haptic("error");
+      const msg = humanizeError(e, t("Could not add the address"));
+      setError(msg);
+      toast(t("Could not add the address"), { kind: "error", body: msg });
+      return null;
+    } finally {
+      setProbing(false);
+    }
+  }, [settings, onAdded, onClose]);
+
   useEffect(() => {
     if (!open) {
-      if (capture) void api.cancelCapture(capture.id).catch(() => undefined);
+      if (captureIdRef.current) {
+        const prevId = captureIdRef.current;
+        captureIdRef.current = null;
+        void api.cancelCapture(prevId).catch(() => undefined);
+      }
+      probedUrlRef.current = "";
+      userEditedNameRef.current = false;
       setCapture(null);
       setDuplicateDismissed(false);
       setError(null);
@@ -80,15 +149,18 @@ export function AddUrlSheet({
       setUsername("");
       setPassword("");
       setFileName("");
+      setCategory("");
       return;
     }
-    setUrl(initialUrl ?? "");
+    const seed = (initialUrl ?? "").trim();
+    setUrl(seed);
     setDuplicateDismissed(false);
+    setError(null);
     setMode(settings?.downloads.autoStart === false ? "later" : "now");
-    if (initialUrl && initialUrl.trim()) {
-      void probeUrl(initialUrl.trim());
+    if (seed && seed !== probedUrlRef.current) {
+      void probeUrl(seed);
     }
-  }, [open, initialUrl]);
+  }, [open, initialUrl, settings?.downloads.autoStart, probeUrl]);
 
   // Live duplicate check by exact URL (works immediately before probe even finishes)
   const trimmedUrl = url.trim();
@@ -102,37 +174,14 @@ export function AddUrlSheet({
   })();
   const showDuplicate = !!existingMatch && !duplicateDismissed;
 
-  const probeUrl = async (target: string): Promise<CaptureInfo | null> => {
-    const clean = target.trim();
-    if (!clean) return null;
-    setError(null);
-    setProbing(true);
-    try {
-      if (capture) void api.cancelCapture(capture.id).catch(() => undefined);
-      const info = await api.addUrl({ url: clean });
-      setCapture(info);
-      setFileName(info.fileName || "");
-      setCategory(info.category || "");
-      setDuplicateDismissed(false);
-      if (settings && !settings.general.showCaptureDialog && info.fileName && !info.already) {
-        await confirmWithInfo(
-          info,
-          info.fileName,
-          info.category,
-          settings.downloads.autoStart ? "now" : "later",
-          "",
-        );
-        return null;
-      }
-      return info;
-    } catch (e) {
-      haptic("error");
-      setError(e instanceof Error ? e.message : String(e));
-      return null;
-    } finally {
-      setProbing(false);
-    }
-  };
+  const selectedCategoryObj = categories.find((c) => c.id === category);
+  const resolvedFolder = capture
+    ? selectedCategoryObj && !selectedCategoryObj.saveDir && category !== capture.category && settings
+      ? settings.downloads.useCategoryFolders && category !== "other"
+        ? `${(settings.downloads.defaultDir || "/storage/emulated/0/Download/Rism").replace(/[\\/]+$/, "")}/${selectedCategoryObj.name}`
+        : settings.downloads.defaultDir || "/storage/emulated/0/Download/Rism"
+      : capture.saveDir
+    : "";
 
   const confirmWithInfo = async (
     info: CaptureInfo,
@@ -150,30 +199,34 @@ export function AddUrlSheet({
     const decision: CaptureDecision = {
       id: info.id,
       fileName: nameVal.trim() || undefined,
+      saveDir: resolvedFolder || undefined,
       category: catVal || undefined,
       mode: startMode,
       username: username.trim() || undefined,
       password: password || undefined,
     };
     setSubmitting(true);
+    setError(null);
     try {
       const added = await api.confirmCapture(decision);
+      syncAddedItemToStore(added, startMode.type !== "later");
       const finalName = added.fileName || nameVal.trim() || info.fileName || added.url;
       setCapture(null);
+      captureIdRef.current = null;
+      probedUrlRef.current = "";
       haptic("success");
-      if (startMode.type === "later") {
-        toast(t("Download"), { kind: "info", body: finalName, ms: 2600 });
-      } else {
-        toast(t("Download complete: {name}", { name: finalName }), {
-          kind: "info",
-          ms: 3200,
-        });
-      }
+      toast(startMode.type === "later" ? t("Queued") : t("Added"), {
+        kind: "success",
+        body: finalName,
+        ms: 2400,
+      });
       onAdded();
       onClose();
     } catch (e) {
       haptic("error");
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = humanizeError(e, t("Could not add the address"));
+      setError(msg);
+      toast(t("Could not add the address"), { kind: "error", body: msg });
     } finally {
       setSubmitting(false);
     }
@@ -205,11 +258,11 @@ export function AddUrlSheet({
 
   const handleSubmit = async () => {
     const trimmed = url.trim();
-    if (!trimmed) return;
+    if (!trimmed || submitting) return;
     haptic("light");
     if (!capture) {
       const probed = await probeUrl(trimmed);
-      if (probed && probed.fileName && !probed.probing && !probed.already) {
+      if (probed && !probed.already && (probed.fileName || !probed.probing)) {
         await confirmWithInfo(probed, probed.fileName, probed.category, mode, queueId);
       }
       return;
@@ -217,7 +270,7 @@ export function AddUrlSheet({
     await confirmWithInfo(capture, fileName, category, mode, queueId);
   };
 
-  const canDirectStart = !!capture && (!capture.probing || !!capture.fileName);
+  const canDirectStart = !!capture && !submitting && !showDuplicate;
   const existingStatus = existingMatch
     ? statusView(existingMatch, progressMap[existingMatch.id]).label
     : "";
@@ -248,7 +301,7 @@ export function AddUrlSheet({
               type="button"
               className="m-btn m-btn--primary"
               style={{ flex: 1 }}
-              disabled={!canDirectStart || submitting || showDuplicate}
+              disabled={!canDirectStart}
               onClick={() => void handleSubmit()}
             >
               <Icon name="download" size={18} />
@@ -258,16 +311,18 @@ export function AddUrlSheet({
         </>
       }
     >
-      {/* Always keep the Share card mounted at a stable height so probing never causes layout jumps */}
-      <div className={`m-share-card${initialUrl ? " m-share-card--compact" : ""}`}>
-        <img src="/rism-logo.png" alt="Rism" className="m-share-card__logo" width={42} height={42} />
-        <div>
-          <div className="m-share-card__title">{t("Share to Rism")}</div>
-          <div className="m-share-card__text">
-            {t("Tap Share in your browser or any app and choose Rism to download right away.")}
+      {/* Compact Share hint (hidden once probed to keep form clean and above the fold) */}
+      {!capture ? (
+        <div className={`m-share-card${initialUrl ? " m-share-card--compact" : ""}`}>
+          <img src="/rism-logo.png" alt="Rism" className="m-share-card__logo" width={38} height={38} />
+          <div className="m-share-card__body">
+            <div className="m-share-card__title">{t("Share to Rism")}</div>
+            <div className="m-share-card__text">
+              {t("Tap Share in your browser or any app and choose Rism to download right away.")}
+            </div>
           </div>
         </div>
-      </div>
+      ) : null}
 
       <div className="m-field">
         <label className="m-label" htmlFor="m-add-url-input">
@@ -285,13 +340,20 @@ export function AddUrlSheet({
             placeholder="https://example.com/file.zip"
             value={url}
             onChange={(e) => {
-              setUrl(e.target.value);
+              const next = e.target.value;
+              setUrl(next);
               setDuplicateDismissed(false);
-              if (capture) {
-                void api.cancelCapture(capture.id).catch(() => undefined);
-                setCapture(null);
-              }
               setError(null);
+              if (capture && next.trim() !== capture.url) {
+                if (captureIdRef.current) {
+                  const prevId = captureIdRef.current;
+                  captureIdRef.current = null;
+                  void api.cancelCapture(prevId).catch(() => undefined);
+                }
+                probedUrlRef.current = "";
+                setCapture(null);
+                setFileName("");
+              }
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && url.trim()) {
@@ -371,46 +433,49 @@ export function AddUrlSheet({
         </div>
       ) : null}
 
-      {error ? <div className="m-card__err">{error}</div> : null}
+      {error ? <div className="m-card__err" role="alert">{error}</div> : null}
 
-      <div className="m-probe-slot" aria-live="polite">
-        {probing ? (
-          <div className="m-detail-box m-probe-card">
-            <span className="m-spin" style={{ color: "var(--m-accent)", display: "inline-flex" }}>
-              <Icon name="refresh-url" size={18} />
-            </span>
-            <span>{t("Connecting…")}</span>
-          </div>
-        ) : capture ? (
-          <div className="m-detail-box">
-            <div className="m-kv">
-              <span className="m-kv__k">{t("File name")}</span>
-              <span className="m-kv__v m-tnum m-truncate">{fileName || capture.fileName || "—"}</span>
-            </div>
-            <div className="m-kv">
-              <span className="m-kv__k">{t("Download folder")}</span>
-              <span className="m-kv__v m-tnum m-truncate">{capture.saveDir}</span>
-            </div>
-            <div className="m-kv">
-              <span className="m-kv__k">{t("Status")}</span>
-              <span className="m-kv__v m-tnum">
-                {capture.size ? formatBytes(capture.size) : capture.resumable ? t("Resume") : t("Download")}
-              </span>
-            </div>
-          </div>
-        ) : null}
-      </div>
+      {probing && !capture ? (
+        <div className="m-detail-box m-probe-card" aria-live="polite">
+          <span className="m-spin" style={{ color: "var(--m-accent)", display: "inline-flex" }}>
+            <Icon name="refresh-url" size={18} />
+          </span>
+          <span>{t("Connecting…")}</span>
+        </div>
+      ) : null}
 
       {capture ? (
         <>
           <div className="m-field">
-            <label className="m-label">{t("File name")}</label>
+            <label className="m-label" htmlFor="m-add-filename-input">
+              <span>{t("File name")}</span>
+              <span className="m-tnum" style={{ fontSize: 11.5, color: "var(--m-text-3)" }}>
+                {probing
+                  ? t("Connecting…")
+                  : capture.size
+                    ? formatBytes(capture.size)
+                    : capture.resumable
+                      ? t("Resume")
+                      : t("Ready")}
+              </span>
+            </label>
             <input
-              className="m-input"
+              id="m-add-filename-input"
+              className="m-input m-selectable"
               value={fileName}
-              onChange={(e) => setFileName(e.target.value)}
+              onChange={(e) => {
+                userEditedNameRef.current = true;
+                setFileName(e.target.value);
+              }}
             />
           </div>
+
+          {resolvedFolder ? (
+            <div className="m-folder-preview m-truncate m-tnum" title={resolvedFolder}>
+              <Icon name="folder" size={14} />
+              <span className="m-truncate">{resolvedFolder}</span>
+            </div>
+          ) : null}
 
           {categories.length > 0 ? (
             <div className="m-field">
@@ -493,4 +558,24 @@ export function AddUrlSheet({
       ) : null}
     </BottomSheet>
   );
+}
+
+/** Synchronously reflects a newly created download in Zustand so the Downloads list renders it immediately. */
+export function syncAddedItemToStore(item: DownloadItem, started: boolean): void {
+  useApp.setState((st) => {
+    const items = { ...st.items, [item.id]: item };
+    const progress = { ...st.progress };
+    if (started && !progress[item.id] && !isActive(item.status) && item.status !== "completed" && item.status !== "failed") {
+      progress[item.id] = {
+        id: item.id,
+        status: item.status === "idle" ? "connecting" : item.status,
+        downloaded: item.downloaded,
+        size: item.size ?? null,
+        speed: 0,
+        etaSecs: null,
+        connections: 0,
+      };
+    }
+    return { items, progress };
+  });
 }

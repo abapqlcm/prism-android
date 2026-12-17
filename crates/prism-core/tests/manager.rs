@@ -1889,3 +1889,59 @@ async fn agents_and_scripts_control_prism_once_allowed() {
         1
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn confirm_capture_creates_visible_item_and_updates_category_folder() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = Core::start(CoreOptions {
+        data_dir: tmp.path().join("data"),
+        ipc: false,
+        clipboard: false,
+    })
+    .await
+    .unwrap();
+    let dl_root = tmp.path().join("Download").join("Rism");
+    std::fs::create_dir_all(&dl_root).unwrap();
+    core.update_settings(&serde_json::json!({
+        "downloads": { "defaultDir": dl_root, "useCategoryFolders": true, "defaultConnections": 32 },
+        "antivirus": { "enabled": false },
+    }))
+    .unwrap();
+
+    let mut rx = core.subscribe();
+    // Simulate an earlier cancelled capture probe (e.g. sheet closed/reopened) — must not break a new capture.
+    let stale_url = server.url("/file/stale.apk?size=4096&seed=1");
+    let stale = core.capture(NewItem { url: stale_url, ..Default::default() }, CaptureSource::Manual);
+    core.cancel_capture(&stale.id);
+
+    // Now capture & confirm a real download, switching category to APK.
+    let url = server.url("/file/v2rayNG_2.4.6.apk?size=65536&seed=9&throttle=1M");
+    let info = core.capture(NewItem { url, ..Default::default() }, CaptureSource::Manual);
+    let item = core
+        .confirm_capture(CaptureDecision {
+            id: info.id.clone(),
+            file_name: Some("v2rayNG_2.4.6.apk".into()),
+            category: Some("apk".into()),
+            mode: StartMode::Now,
+            ..Default::default()
+        })
+        .unwrap();
+
+    // Item must be immediately visible in bootstrap/DB and emit ItemsAdded.
+    assert_eq!(item.category, "apk");
+    assert_eq!(item.save_dir, dl_root.join("APK"));
+    assert_eq!(item.connections, 32);
+    assert!(core.bootstrap().items.iter().any(|i| i.id == item.id));
+    let added = wait_event(&mut rx, 10, |ev| match ev {
+        CoreEvent::ItemsAdded(items) if items.iter().any(|i| i.id == item.id) => Some(items.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(added[0].file_name, "v2rayNG_2.4.6.apk");
+
+    let done_path = wait_completed(&mut rx, &item.id).await;
+    assert_eq!(done_path, dl_root.join("APK").join("v2rayNG_2.4.6.apk"));
+    assert_eq!(sha256_file(&done_path), expected_sha256(9, 65536));
+    core.shutdown().await;
+}

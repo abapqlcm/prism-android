@@ -15,13 +15,12 @@ export function MobileToastHost() {
         {toasts.map((item) => (
           <motion.div
             key={item.id}
-            layout
             className={`m-toast m-toast--${item.kind}`}
             role={item.kind === "error" ? "alert" : "status"}
-            initial={{ opacity: 0, y: -28, scale: 0.94 }}
+            initial={{ opacity: 0, y: -20, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -18, scale: 0.94 }}
-            transition={{ type: "spring", stiffness: 440, damping: 32 }}
+            exit={{ opacity: 0, y: -14, scale: 0.96 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => dismiss(item.id)}
           >
             <span className="m-toast__icon">

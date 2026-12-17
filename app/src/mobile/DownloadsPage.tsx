@@ -2,7 +2,7 @@
 // pull-to-refresh, swipe gestures, and empty/skeleton states.
 
 import { useMemo, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { Icon } from "../design/icons";
 import { api } from "../lib/api";
 import { formatSpeed } from "../lib/format";
@@ -201,13 +201,7 @@ export function DownloadsPage({
                     className={`m-seg__btn${active ? " is-active" : ""}`}
                     onClick={() => setFilterStatus(f.id)}
                   >
-                    {active ? (
-                      <motion.span
-                        layoutId="m-dl-filter-pill"
-                        className="m-seg__pill"
-                        transition={{ type: "spring", stiffness: 460, damping: 34 }}
-                      />
-                    ) : null}
+                    {active ? <span className="m-seg__pill" /> : null}
                     <span>{f.label}</span>
                     {n > 0 ? <span className="m-seg__cnt m-tnum">{n}</span> : null}
                   </button>

@@ -1,5 +1,5 @@
-// Root Android mobile shell: top bar, bottom navigation, FAB, 4 isolated tabs,
-// bottom sheets, luxury permission onboarding, completion toasts, haptics, share-intent & foreground service sync.
+// Root Android mobile shell: top bar, bottom navigation, FAB (Downloads only), 4 kept-mounted tabs,
+// bottom sheets, full-screen luxury permission onboarding, completion toasts, haptics, share-intent & APK auto-resume.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
@@ -7,7 +7,7 @@ import { Icon } from "../design/icons";
 import { api, onAppEvent, onCoreEvent, type AndroidPermissionStates } from "../lib/api";
 import { t } from "../lib/i18n";
 import { looksLikeUrl } from "../lib/present";
-import { counts, isActive, useApp } from "../lib/store";
+import { counts, isActive, isReducedMotion, resolveMotion, useApp } from "../lib/store";
 import type { DownloadItem } from "../lib/types";
 import { attempt, toast } from "../lib/ui";
 import { AddUrlSheet } from "./AddUrlSheet";
@@ -16,11 +16,12 @@ import { CardActionsSheet } from "./CardActionsSheet";
 import { CategoriesPage } from "./CategoriesPage";
 import { DownloadsPage } from "./DownloadsPage";
 import { CategoryFormSheet, QueueFormSheet } from "./EntityFormSheets";
+import { FolderSheet } from "./FolderSheet";
 import { haptic } from "./haptics";
 import { ItemDetailsSheet } from "./ItemDetailsSheet";
 import { MobileBottomNav, MobileFab, MobileTopBar } from "./MobileNavChrome";
 import { MobileToastHost } from "./MobileToastHost";
-import { openDownloadedFile } from "./openFile";
+import { openDownloadedFile, resumePendingApkInstall } from "./openFile";
 import {
   hasCompletedPermissionOnboarding,
   PermissionOnboarding,
@@ -29,6 +30,7 @@ import {
 import { QueuesPage } from "./QueuesPage";
 import { SettingsPage } from "./SettingsPage";
 import { ConfirmDeleteDialog, StatsSheet } from "./StatsAndDeleteSheets";
+import { friendlyDownloadError } from "./storageErrors";
 import { useMobileUi } from "./mobileStore";
 
 export function MobileApp() {
@@ -39,7 +41,13 @@ export function MobileApp() {
   const queues = useApp((s) => s.queues);
   const categories = useApp((s) => s.categories);
   const search = useApp((s) => s.search);
-  const reduced = useApp((s) => s.settings?.appearance.motion);
+  const motionPref = useApp((s) => s.settings?.appearance.motion);
+  const resolvedMotion = resolveMotion(motionPref);
+  const motionConfigMode = motionPref
+    ? isReducedMotion(resolvedMotion)
+      ? "always"
+      : "never"
+    : "user";
 
   const tab = useMobileUi((s) => s.tab);
   const setTab = useMobileUi((s) => s.setTab);
@@ -58,6 +66,17 @@ export function MobileApp() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const seenCompletedRef = useRef<Set<string>>(new Set());
+  const showOnboardingRef = useRef(false);
+  const sheetKindRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    showOnboardingRef.current = showOnboarding;
+  }, [showOnboarding]);
+
+  useEffect(() => {
+    sheetKindRef.current = sheet?.kind ?? null;
+  }, [sheet]);
 
   const refreshPermissions = useCallback(async () => {
     const st = await api.mobileGetPermissionStates().catch(() => null);
@@ -76,25 +95,33 @@ export function MobileApp() {
     [setTab, openSheet],
   );
 
-  // Check Android permissions on first boot — show custom luxury onboarding BEFORE any system dialog.
+  // Check Android permissions on first launch — show full-screen onboarding (Notifications -> File Access ONLY).
   useEffect(() => {
     if (!ready) return;
     let alive = true;
     void refreshPermissions().then((st) => {
       if (!alive) return;
       const done = hasCompletedPermissionOnboarding();
-      const missingAny = st && (!st.notifications || !st.storage || !st.installPackages);
-      if (!done && (missingAny || !st)) {
+      const needsOnb = !done && (!st || !st.notifications || !st.storage);
+      if (needsOnb) {
         setShowOnboarding(true);
       }
     });
-    const onFocus = () => {
-      void refreshPermissions();
+    const onResume = () => {
+      void refreshPermissions().then(() => {
+        if (!alive) return;
+        // Auto-resume APK install if user returned from Android "Install unknown apps" settings
+        if (!showOnboardingRef.current && sheetKindRef.current !== "permissionPrompt") {
+          void resumePendingApkInstall();
+        }
+      });
     };
-    window.addEventListener("focus", onFocus);
+    window.addEventListener("focus", onResume);
+    window.addEventListener("rism:resume", onResume);
     return () => {
       alive = false;
-      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("focus", onResume);
+      window.removeEventListener("rism:resume", onResume);
     };
   }, [ready, refreshPermissions]);
 
@@ -135,19 +162,18 @@ export function MobileApp() {
     };
   }, [ready, openSharedUrl]);
 
-  // Foreground service sync + notification Pause/Cancel actions + luxury completion toast + haptics
+  // Completion toast + Open action, failure toast, and foreground notification Pause/Cancel actions.
   useEffect(() => {
     if (!ready) return;
     let active = true;
     let unlisten: (() => void) | null = null;
-    const seenCompleted = new Set<string>();
 
     void onCoreEvent((ev) => {
       if (!active) return;
       if (ev.type === "completed") {
         const item = ev.payload;
-        if (seenCompleted.has(item.id)) return;
-        seenCompleted.add(item.id);
+        if (seenCompletedRef.current.has(item.id)) return;
+        seenCompletedRef.current.add(item.id);
         const name = item.fileName || item.url;
         haptic("success");
         toast(t("Download complete: {name}", { name }), {
@@ -161,14 +187,19 @@ export function MobileApp() {
           ms: 6500,
         });
       } else if (ev.type === "failed") {
+        const item = ev.payload;
         haptic("error");
+        toast(t("Failed"), {
+          kind: "error",
+          body: friendlyDownloadError(item.error) || item.fileName || undefined,
+          ms: 5000,
+        });
       }
     }).then((fn) => {
       if (!active) fn();
       else unlisten = fn;
     });
 
-    // Handle Pause / Cancel buttons tapped directly in the Android foreground notification
     const onNotifAction = (e: Event) => {
       const detail = (e as CustomEvent<{ action?: string; itemId?: string }>).detail;
       if (!detail?.itemId) return;
@@ -225,7 +256,7 @@ export function MobileApp() {
     }
   }, [searchOpen]);
 
-  const c = counts(useApp.getState());
+  const c = useMemo(() => counts({ items: itemsMap } as Parameters<typeof counts>[0]), [itemsMap]);
   const totalSpeed = useMemo(() => {
     let sum = 0;
     for (const p of Object.values(progressMap)) sum += p.speed || 0;
@@ -234,7 +265,6 @@ export function MobileApp() {
 
   const handleRefresh = useCallback(async () => {
     await Promise.all([
-      useApp.getState().init().catch(() => undefined),
       useApp.getState().refreshMissing().catch(() => undefined),
       refreshPermissions(),
     ]);
@@ -262,6 +292,8 @@ export function MobileApp() {
     [openSheet],
   );
 
+  const openAddUrl = useCallback(() => openSheet({ kind: "addUrl" }), [openSheet]);
+
   const headerTitle =
     tab === "downloads"
       ? filterTrash
@@ -280,295 +312,329 @@ export function MobileApp() {
         : `${c.all} ${t("Downloads")}`
       : tab === "queues"
         ? `${queues.length} ${t("Queues")}`
-      : tab === "categories"
-        ? `${categories.length} ${t("Categories")}`
-        : version
-          ? t("Version {version}", { version })
-          : undefined;
+        : tab === "categories"
+          ? `${categories.length} ${t("Categories")}`
+          : version
+            ? t("Version {version}", { version })
+            : undefined;
 
+  // Clean full-screen branded splash during cold-start bootstrap — zero half-built UI flash.
   if (!ready) {
     return (
-      <MotionConfig reducedMotion={reduced === "reduced" ? "always" : reduced === "full" ? "never" : "user"}>
-        <div className="m-shell">
-          <main className="m-main">
-            <div className="m-boot-loading" aria-busy="true" aria-label="Loading">
-              <img src="/rism-logo.png" alt="Rism" className="m-boot-loading__logo" width={52} height={52} />
-            </div>
-          </main>
+      <MotionConfig reducedMotion={motionConfigMode}>
+        <div className="m-shell m-boot-splash" aria-busy="true" aria-label="Loading">
+          <div className="m-boot-splash__center">
+            <img src="/rism-logo.png" alt="Rism" className="m-boot-splash__logo" width={72} height={72} />
+            <span className="m-boot-splash__name">Rism</span>
+          </div>
         </div>
       </MotionConfig>
     );
   }
 
-  const needsNotifBanner = !bannerDismissed && !showOnboarding && permStates && !permStates.notifications && c.all > 0;
+  const needsNotifBanner = !bannerDismissed && !showOnboarding && permStates && !permStates.notifications;
   const needsStorageBanner = !bannerDismissed && !showOnboarding && permStates && !permStates.storage;
-
   const promptPermItem = sheet?.kind === "permissionPrompt" && sheet.itemId ? itemsMap[sheet.itemId] : undefined;
+  const showFab = tab === "downloads" && !showOnboarding;
 
   return (
-    <MotionConfig reducedMotion={reduced === "reduced" ? "always" : reduced === "full" ? "never" : "user"}>
-      <div className="m-shell">
-        <div className="m-aura m-aura--cyan" aria-hidden="true" />
-        <div className="m-aura m-aura--violet" aria-hidden="true" />
+    <MotionConfig reducedMotion={motionConfigMode}>
+      <div className={`m-shell${showFab ? " m-shell--with-fab" : ""}`}>
+        <motion.div
+          className="m-chrome-layer"
+          inert={showOnboarding || undefined}
+          aria-hidden={showOnboarding || undefined}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <MobileTopBar
+            title={headerTitle}
+            subtitle={headerSub}
+            showBack={tab === "downloads" && (filterTrash || !!filterLabel)}
+            onBack={clearDrillDown}
+            totalSpeed={totalSpeed}
+            activeCount={c.active}
+            searchOpen={searchOpen}
+            onToggleSearch={() => {
+              haptic("light");
+              setSearchOpen(!searchOpen);
+              if (searchOpen) useApp.getState().setSearch("");
+            }}
+            menuOpen={menuOpen}
+            onToggleMenu={() => {
+              haptic("light");
+              setMenuOpen((v) => !v);
+            }}
+            showSearchButton={tab === "downloads"}
+          />
 
-        <MobileTopBar
-          title={headerTitle}
-          subtitle={headerSub}
-          showBack={tab === "downloads" && (filterTrash || !!filterLabel)}
-          onBack={clearDrillDown}
-          totalSpeed={totalSpeed}
-          activeCount={c.active}
-          searchOpen={searchOpen}
-          onToggleSearch={() => {
-            haptic("light");
-            setSearchOpen(!searchOpen);
-            if (searchOpen) useApp.getState().setSearch("");
-          }}
-          menuOpen={menuOpen}
-          onToggleMenu={() => {
-            haptic("light");
-            setMenuOpen((v) => !v);
-          }}
-          showSearchButton={tab === "downloads"}
-        />
-
-        <AnimatePresence>
-          {searchOpen && tab === "downloads" ? (
-            <motion.div
-              className="m-search-wrap"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              style={{ overflow: "hidden" }}
-            >
-              <div className="m-search">
-                <Icon name="search" size={18} />
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  value={search}
-                  placeholder={t("Search downloads")}
-                  onChange={(e) => useApp.getState().setSearch(e.target.value)}
-                />
-                {search ? (
-                  <button
-                    type="button"
-                    className="m-icon-btn m-icon-btn--ghost"
-                    aria-label={t("Clear search")}
-                    onClick={() => useApp.getState().setSearch("")}
-                  >
-                    <Icon name="close" size={17} />
-                  </button>
-                ) : null}
-              </div>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-
-        <main className="m-main">
-          <motion.div
-            key={tab}
-            className="m-page-wrap"
-            initial={{ opacity: 0.4 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.14, ease: "easeOut" }}
-          >
-            {tab === "downloads" ? (
-              <>
-                {needsNotifBanner || needsStorageBanner ? (
-                  <div className="m-perm-banner">
-                    <span className="m-perm-banner__icon"><Icon name="bell" size={16} /></span>
-                    <span className="m-perm-banner__text">
-                      {needsStorageBanner ? t("Save to Download/Rism") : t("Notifications")}
-                    </span>
-                    <button
-                      type="button"
-                      className="m-btn m-btn--sm m-btn--tonal"
-                      onClick={() => {
-                        haptic("light");
-                        openSheet({
-                          kind: "permissionPrompt",
-                          permission: needsStorageBanner ? "storage" : "notifications",
-                        });
-                      }}
-                    >
-                      {t("Allow")}
-                    </button>
+          <AnimatePresence>
+            {searchOpen && tab === "downloads" ? (
+              <motion.div
+                className="m-search-wrap"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                style={{ overflow: "hidden" }}
+              >
+                <div className="m-search">
+                  <Icon name="search" size={18} />
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    value={search}
+                    placeholder={t("Search downloads")}
+                    onChange={(e) => useApp.getState().setSearch(e.target.value)}
+                  />
+                  {search ? (
                     <button
                       type="button"
                       className="m-icon-btn m-icon-btn--ghost"
-                      style={{ width: 32, height: 32 }}
-                      aria-label={t("Close")}
-                      onClick={() => setBannerDismissed(true)}
+                      aria-label={t("Clear search")}
+                      onClick={() => useApp.getState().setSearch("")}
                     >
-                      <Icon name="close" size={15} />
+                      <Icon name="close" size={17} />
                     </button>
-                  </div>
-                ) : null}
-                <DownloadsPage
-                  onOpenDetails={openDetails}
-                  onOpenAddUrl={() => openSheet({ kind: "addUrl" })}
-                  onOpenMenuAction={handleMenuAction}
-                />
-              </>
-            ) : tab === "queues" ? (
-              <QueuesPage onRefresh={handleRefresh} />
-            ) : tab === "categories" ? (
-              <CategoriesPage onRefresh={handleRefresh} />
-            ) : (
-              <SettingsPage onRefresh={handleRefresh} />
-            )}
-          </motion.div>
-        </main>
+                  ) : null}
+                </div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
 
-        {/* FAB */}
-        <AnimatePresence>
-          {tab !== "settings" ? (
-            <MobileFab
-              key={tab}
-              onClick={() => {
-                haptic("light");
-                if (tab === "downloads") openSheet({ kind: "addUrl" });
-                else if (tab === "queues") openSheet({ kind: "queueForm" });
-                else if (tab === "categories") openSheet({ kind: "categoryForm" });
-              }}
-            />
-          ) : null}
-        </AnimatePresence>
-
-        {/* Bottom Navigation */}
-        <MobileBottomNav
-          activeTab={tab}
-          activeDownloads={c.active}
-          onSelect={(next) => {
-            if (next !== tab) haptic("light");
-            setMenuOpen(false);
-            if (next === "downloads" && tab === "downloads") clearDrillDown();
-            setTab(next);
-          }}
-        />
-
-        {/* Overflow dropdown menu */}
-        <AnimatePresence>
-          {menuOpen ? (
-            <>
-              <motion.div
-                className="m-menu-backdrop"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setMenuOpen(false)}
+          {/* All 4 tab pages remain mounted so switching tabs is instant with zero black flash or remount */}
+          <main className="m-main">
+            <section
+              className={`m-tab-pane${tab === "downloads" ? " is-active" : ""}`}
+              hidden={tab !== "downloads"}
+              aria-label={t("Downloads")}
+            >
+              {needsNotifBanner || needsStorageBanner ? (
+                <div className="m-perm-banner">
+                  <span className="m-perm-banner__icon"><Icon name="bell" size={16} /></span>
+                  <span className="m-perm-banner__text">
+                    {needsStorageBanner ? t("Save to Download/Rism") : t("Notifications")}
+                  </span>
+                  <button
+                    type="button"
+                    className="m-btn m-btn--sm m-btn--tonal"
+                    onClick={() => {
+                      haptic("light");
+                      openSheet({
+                        kind: "permissionPrompt",
+                        permission: needsStorageBanner ? "storage" : "notifications",
+                      });
+                    }}
+                  >
+                    {t("Allow")}
+                  </button>
+                  <button
+                    type="button"
+                    className="m-icon-btn m-icon-btn--ghost"
+                    style={{ width: 32, height: 32 }}
+                    aria-label={t("Close")}
+                    onClick={() => setBannerDismissed(true)}
+                  >
+                    <Icon name="close" size={15} />
+                  </button>
+                </div>
+              ) : null}
+              <DownloadsPage
+                onOpenDetails={openDetails}
+                onOpenAddUrl={openAddUrl}
+                onOpenMenuAction={handleMenuAction}
               />
-              <motion.div
-                className="m-menu"
-                initial={{ opacity: 0, scale: 0.92, y: -8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.92, y: -8 }}
-                transition={{ type: "spring", stiffness: 460, damping: 32 }}
-              >
-                {tab === "downloads" ? (
-                  <>
-                    <button
-                      type="button"
-                      className="m-menu__item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        openSheet({ kind: "addUrl" });
-                      }}
-                    >
-                      <Icon name="add-url" size={18} />
-                      <span>{t("Add URL")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="m-menu__item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        openSheet({ kind: "batch" });
-                      }}
-                    >
-                      <Icon name="batch" size={18} />
-                      <span>{t("Batch download")}</span>
-                    </button>
-                    <div className="m-menu__sep" />
-                    <button
-                      type="button"
-                      className="m-menu__item"
-                      onClick={() => handleMenuAction("resumeAll")}
-                    >
-                      <Icon name="play" size={18} />
-                      <span>{t("Start download")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="m-menu__item"
-                      onClick={() => handleMenuAction("pauseAll")}
-                    >
-                      <Icon name="pause" size={18} />
-                      <span>{t("Pause")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="m-menu__item"
-                      onClick={() => handleMenuAction("removeCompleted")}
-                    >
-                      <Icon name="delete-completed" size={18} />
-                      <span>{t("Remove completed from the list")}</span>
-                    </button>
-                    <div className="m-menu__sep" />
-                    <button
-                      type="button"
-                      className="m-menu__item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        useMobileUi.getState().openTrash();
-                      }}
-                    >
-                      <Icon name="trash" size={18} />
-                      <span>{t("Trash")}{c.trash > 0 ? ` (${c.trash})` : ""}</span>
-                    </button>
-                    {c.trash > 0 ? (
+            </section>
+
+            <section
+              className={`m-tab-pane${tab === "queues" ? " is-active" : ""}`}
+              hidden={tab !== "queues"}
+              aria-label={t("Queues")}
+            >
+              <QueuesPage onRefresh={handleRefresh} />
+            </section>
+
+            <section
+              className={`m-tab-pane${tab === "categories" ? " is-active" : ""}`}
+              hidden={tab !== "categories"}
+              aria-label={t("Categories")}
+            >
+              <CategoriesPage onRefresh={handleRefresh} />
+            </section>
+
+            <section
+              className={`m-tab-pane${tab === "settings" ? " is-active" : ""}`}
+              hidden={tab !== "settings"}
+              aria-label={t("Settings")}
+            >
+              <SettingsPage onRefresh={handleRefresh} />
+            </section>
+          </main>
+
+          {/* FAB: rendered strictly on Downloads tab, positioned bottom-right above nav, never clipped */}
+          {showFab ? <MobileFab onClick={openAddUrl} /> : null}
+
+          {/* Bottom Navigation */}
+          <MobileBottomNav
+            activeTab={tab}
+            activeDownloads={c.active}
+            onSelect={(next) => {
+              if (next !== tab) haptic("light");
+              setMenuOpen(false);
+              if (next === "downloads" && tab === "downloads") clearDrillDown();
+              setTab(next);
+            }}
+          />
+
+          {/* Overflow dropdown menu */}
+          <AnimatePresence>
+            {menuOpen ? (
+              <>
+                <motion.div
+                  className="m-menu-backdrop"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  onClick={() => setMenuOpen(false)}
+                />
+                <motion.div
+                  className="m-menu"
+                  initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.94, y: -6 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  {tab === "downloads" ? (
+                    <>
                       <button
                         type="button"
-                        className="m-menu__item m-menu__item--danger"
-                        onClick={() => handleMenuAction("emptyTrash")}
+                        className="m-menu__item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          openSheet({ kind: "addUrl" });
+                        }}
                       >
-                        <Icon name="delete" size={18} />
-                        <span>{t("Empty trash")}</span>
+                        <Icon name="add-url" size={18} />
+                        <span>{t("Add URL")}</span>
                       </button>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="m-menu__item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        openSheet({ kind: "addUrl" });
-                      }}
-                    >
-                      <Icon name="add-url" size={18} />
-                      <span>{t("Add URL")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="m-menu__item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        openSheet({ kind: "stats" });
-                      }}
-                    >
-                      <Icon name="stats" size={18} />
-                      <span>{t("Statistics")}</span>
-                    </button>
-                  </>
-                )}
-              </motion.div>
-            </>
-          ) : null}
-        </AnimatePresence>
+                      <button
+                        type="button"
+                        className="m-menu__item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          openSheet({ kind: "batch" });
+                        }}
+                      >
+                        <Icon name="batch" size={18} />
+                        <span>{t("Batch download")}</span>
+                      </button>
+                      <div className="m-menu__sep" />
+                      <button
+                        type="button"
+                        className="m-menu__item"
+                        onClick={() => handleMenuAction("resumeAll")}
+                      >
+                        <Icon name="play" size={18} />
+                        <span>{t("Start download")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="m-menu__item"
+                        onClick={() => handleMenuAction("pauseAll")}
+                      >
+                        <Icon name="pause" size={18} />
+                        <span>{t("Pause")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="m-menu__item"
+                        onClick={() => handleMenuAction("removeCompleted")}
+                      >
+                        <Icon name="delete-completed" size={18} />
+                        <span>{t("Remove completed from the list")}</span>
+                      </button>
+                      <div className="m-menu__sep" />
+                      <button
+                        type="button"
+                        className="m-menu__item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          useMobileUi.getState().openTrash();
+                        }}
+                      >
+                        <Icon name="trash" size={18} />
+                        <span>{t("Trash")}{c.trash > 0 ? ` (${c.trash})` : ""}</span>
+                      </button>
+                      {c.trash > 0 ? (
+                        <button
+                          type="button"
+                          className="m-menu__item m-menu__item--danger"
+                          onClick={() => handleMenuAction("emptyTrash")}
+                        >
+                          <Icon name="delete" size={18} />
+                          <span>{t("Empty trash")}</span>
+                        </button>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="m-menu__item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          openSheet({ kind: "addUrl" });
+                        }}
+                      >
+                        <Icon name="add-url" size={18} />
+                        <span>{t("Add URL")}</span>
+                      </button>
+                      {tab === "queues" ? (
+                        <button
+                          type="button"
+                          className="m-menu__item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            openSheet({ kind: "queueForm" });
+                          }}
+                        >
+                          <Icon name="queue" size={18} />
+                          <span>{t("New queue")}</span>
+                        </button>
+                      ) : null}
+                      {tab === "categories" ? (
+                        <button
+                          type="button"
+                          className="m-menu__item"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            openSheet({ kind: "categoryForm" });
+                          }}
+                        >
+                          <Icon name="tag" size={18} />
+                          <span>{t("New category")}</span>
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="m-menu__item"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          openSheet({ kind: "stats" });
+                        }}
+                      >
+                        <Icon name="stats" size={18} />
+                        <span>{t("Statistics")}</span>
+                      </button>
+                    </>
+                  )}
+                </motion.div>
+              </>
+            ) : null}
+          </AnimatePresence>
+        </motion.div>
 
         {/* Bottom Sheets & Dialogs */}
         <AddUrlSheet
@@ -605,9 +671,10 @@ export function MobileApp() {
           onClose={closeSheet}
         />
         <StatsSheet open={sheet?.kind === "stats"} onClose={closeSheet} />
+        <FolderSheet open={sheet?.kind === "folder"} onClose={closeSheet} />
         <ConfirmDeleteDialog />
 
-        {/* Luxury First-Launch Pre-Permission Onboarding */}
+        {/* Luxury Full-Screen First-Launch Onboarding (Notifications -> File Access ONLY, portaled above all chrome) */}
         <PermissionOnboarding
           open={showOnboarding}
           states={permStates}
@@ -618,26 +685,23 @@ export function MobileApp() {
           }}
         />
 
-        {/* Contextual Single-Permission Luxury Sheet (APK install / Storage / Notifications) */}
+        {/* Contextual Single-Permission Luxury Modal (Just-in-time APK install / Storage / Notifications) */}
         <PermissionOnboarding
           open={sheet?.kind === "permissionPrompt"}
           states={permStates}
-          initialStep={
-            sheet?.kind === "permissionPrompt"
-              ? sheet.permission === "storage"
-                ? 1
-                : sheet.permission === "installPackages"
-                  ? 2
-                  : 0
-              : 0
-          }
-          onComplete={() => {
+          singlePermission={sheet?.kind === "permissionPrompt" ? sheet.permission : undefined}
+          onComplete={(_perm, granted) => {
             const pendingItem = promptPermItem;
             const perm: PermissionKey | null = sheet?.kind === "permissionPrompt" ? sheet.permission : null;
             closeSheet();
             void refreshPermissions().then((st) => {
-              if (perm === "installPackages" && pendingItem && st?.installPackages !== false) {
-                void openDownloadedFile(pendingItem);
+              if (perm === "installPackages" && pendingItem) {
+                if (granted || st?.installPackages) {
+                  useMobileUi.getState().setPendingInstall(null, null);
+                  void openDownloadedFile(pendingItem);
+                } else {
+                  useMobileUi.getState().setPendingInstall(pendingItem.id, pendingItem.fileName || pendingItem.url);
+                }
               }
             });
           }}

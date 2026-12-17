@@ -147,6 +147,7 @@ pub fn run_shell() {
             commands::mobile_get_permission_states,
             commands::mobile_request_android_permission,
             commands::mobile_open_app_settings,
+            commands::mobile_pick_download_folder,
             commands::mobile_vibrate_haptic,
             commands::mobile_sync_download_service,
         ])

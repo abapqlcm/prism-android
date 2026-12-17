@@ -8,6 +8,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -18,24 +20,36 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.View
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import java.io.File
 import java.io.FileInputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : TauriActivity() {
   companion object {
     private const val APP_FOLDER = "Rism"
+    private const val PREFS_NAME = "rism_android_prefs"
+    private const val KEY_STORAGE_GRANTED = "storage_granted"
+    private const val KEY_CUSTOM_DIR = "custom_download_dir"
+    private const val DOCUMENTS_UI_PKG = "com.android.documentsui"
+    private const val DOCUMENTS_UI_GOOGLE_PKG = "com.google.android.documentsui"
     private val pendingShares = ConcurrentLinkedQueue<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val urlPattern = Regex(
@@ -48,6 +62,9 @@ class MainActivity : TauriActivity() {
     @Volatile private var cachedDownloadDir: String? = null
     @Volatile private var pendingPermLatch: CountDownLatch? = null
     @Volatile private var pendingPermResult: Boolean = false
+    @Volatile private var pendingPermKind: String = ""
+    @Volatile private var pendingFolderLatch: CountDownLatch? = null
+    @Volatile private var pendingFolderResult: String = ""
     private const val PERM_REQ_CODE = 9104
 
     private fun isWritable(dir: File): Boolean {
@@ -75,8 +92,18 @@ class MainActivity : TauriActivity() {
       )
     }
 
+    fun activeDownloadDir(ctx: Context): File {
+      val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val custom = prefs.getString(KEY_CUSTOM_DIR, null)?.trim()
+      if (!custom.isNullOrEmpty() && custom.startsWith("/")) {
+        val f = File(custom)
+        if (isWritable(f)) return f
+      }
+      return canonicalDownloadDir()
+    }
+
     fun resolveDefaultDownloadDir(ctx: Context): String {
-      val dir = canonicalDownloadDir()
+      val dir = activeDownloadDir(ctx)
       try { dir.mkdirs() } catch (_: Throwable) {}
       cachedDownloadDir = dir.absolutePath
       return dir.absolutePath
@@ -339,55 +366,86 @@ class MainActivity : TauriActivity() {
     @JvmStatic
     fun openFolder(path: String): String {
       val act = activityRef?.get() ?: return "error"
-      val dir = File(path)
-      val uri = if (dir.exists()) {
-        try {
-          FileProvider.getUriForFile(act, "${act.packageName}.fileprovider", dir)
-        } catch (_: Throwable) {
-          null
-        }
-      } else null
-      if (uri != null) {
+      // NEVER use FileProvider for directories (causes Android to offer APK installers / wrong choosers).
+      // Always target Android's system DocumentsUI file manager directly at Download/Rism (or subpath).
+      val docUri = buildDocumentsUiUri(path)
+      val rootUri = Uri.parse("content://com.android.externalstorage.documents/root/primary")
+      val candidates = listOf(
+        docUri to DOCUMENTS_UI_PKG,
+        docUri to DOCUMENTS_UI_GOOGLE_PKG,
+        rootUri to DOCUMENTS_UI_PKG,
+        rootUri to DOCUMENTS_UI_GOOGLE_PKG,
+        docUri to null,
+        rootUri to null
+      )
+      for ((uri, pkg) in candidates) {
         try {
           val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "vnd.android.document/directory")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (pkg != null) setPackage(pkg)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           }
-          act.startActivity(intent)
-          return "ok"
-        } catch (_: Throwable) {}
-      }
-      // Fallback: open system Downloads app
-      return try {
-        val intent = Intent("android.provider.action.BROWSE").apply {
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        act.startActivity(intent)
-        "ok"
-      } catch (_: Throwable) {
-        try {
-          val openDownloads = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(
-              Uri.parse("content://com.android.externalstorage.documents/root/primary"),
-              "vnd.android.document/directory"
-            )
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          if (intent.resolveActivity(act.packageManager) != null) {
+            act.startActivity(intent)
+            return "ok"
           }
-          act.startActivity(openDownloads)
-          "ok"
         } catch (_: Throwable) {
-          "no_app"
+        }
+      }
+      return "no_app"
+    }
+
+    private fun buildDocumentsUiUri(path: String): Uri {
+      val norm = path.trimEnd('/', '\\')
+      val marker = "/Download/"
+      val idx = norm.indexOf(marker)
+      val rel = if (idx >= 0) {
+        norm.substring(idx + 1).trimStart('/', '\\')
+      } else {
+        "Download/$APP_FOLDER"
+      }
+      val docId = if (rel.isEmpty() || rel == "Download") "primary:" else "primary:$rel"
+      return try {
+        DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
+      } catch (_: Throwable) {
+        Uri.parse("content://com.android.externalstorage.documents/document/${Uri.encode(docId)}")
+      }
+    }
+
+    /**
+     * Checks scoped file/media access without requiring blanket legacy storage permissions on Android 13+.
+     * - API <= 25: true (install-time WRITE_EXTERNAL_STORAGE)
+     * - API 26..29: WRITE_EXTERNAL_STORAGE granted (or SAF grant)
+     * - API 30..32: READ_EXTERNAL_STORAGE granted (or SAF grant)
+     * - API 33+: READ_MEDIA_* granted OR SAF folder grant (MediaStore.Downloads handles writes)
+     */
+    private fun hasStorageAccess(act: MainActivity): Boolean {
+      val prefs = act.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      if (prefs.getBoolean(KEY_STORAGE_GRANTED, false)) return true
+      return when {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> true
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+          ContextCompat.checkSelfPermission(act, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(act, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(act, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+        }
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+          ContextCompat.checkSelfPermission(act, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        }
+        else -> {
+          ContextCompat.checkSelfPermission(act, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
       }
     }
 
-    private fun hasStorageAccess(act: MainActivity): Boolean {
+    private fun storageMode(act: MainActivity): String {
+      val prefs = act.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val custom = prefs.getString(KEY_CUSTOM_DIR, null)
       return when {
-        isDirectDownloadWritable() -> true
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Environment.isExternalStorageManager()
-        else -> ContextCompat.checkSelfPermission(act, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        !custom.isNullOrBlank() -> "saf"
+        hasStorageAccess(act) -> "granted"
+        else -> "mediastore"
       }
     }
 
@@ -399,11 +457,14 @@ class MainActivity : TauriActivity() {
       val notif = canPostNotifications(act)
       val storage = hasStorageAccess(act)
       val install = if (sdk >= Build.VERSION_CODES.O) act.packageManager.canRequestPackageInstalls() else true
+      val dir = resolveDefaultDownloadDir(act)
       return org.json.JSONObject().apply {
         put("sdkInt", sdk)
         put("notifications", notif)
         put("storage", storage)
         put("installPackages", install)
+        put("storageMode", storageMode(act))
+        put("downloadDir", dir)
       }.toString()
     }
 
@@ -414,6 +475,7 @@ class MainActivity : TauriActivity() {
     @JvmStatic
     fun requestPermission(perm: String): Boolean {
       val act = activityRef?.get() ?: return false
+      pendingPermKind = perm
       val runAction: () -> Unit = {
         when (perm) {
           "notifications" -> {
@@ -423,30 +485,51 @@ class MainActivity : TauriActivity() {
             }
           }
           "storage" -> {
-            if (isDirectDownloadWritable()) {
-              // Already writable!
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-              try {
-                val intent = Intent(
-                  Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                  Uri.parse("package:${act.packageName}")
-                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-                act.startActivity(intent)
-              } catch (_: Throwable) {
-                try {
-                  val fallback = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                  }
-                  act.startActivity(fallback)
-                } catch (_: Throwable) {}
+            val prefs = act.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            when {
+              Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> {
+                prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true).apply()
+                pendingPermResult = true
               }
-            } else {
-              pendingPermLatch = CountDownLatch(1)
-              ActivityCompat.requestPermissions(
-                act,
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                PERM_REQ_CODE
-              )
+              Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                val perms = arrayOf(
+                  Manifest.permission.READ_MEDIA_IMAGES,
+                  Manifest.permission.READ_MEDIA_VIDEO,
+                  Manifest.permission.READ_MEDIA_AUDIO
+                )
+                val alreadyGranted = perms.any {
+                  ContextCompat.checkSelfPermission(act, it) == PackageManager.PERMISSION_GRANTED
+                }
+                if (alreadyGranted) {
+                  prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true).apply()
+                  pendingPermResult = true
+                } else {
+                  pendingPermLatch = CountDownLatch(1)
+                  ActivityCompat.requestPermissions(act, perms, PERM_REQ_CODE)
+                }
+              }
+              Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                if (ContextCompat.checkSelfPermission(act, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                  prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true).apply()
+                  pendingPermResult = true
+                } else {
+                  pendingPermLatch = CountDownLatch(1)
+                  ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), PERM_REQ_CODE)
+                }
+              }
+              else -> {
+                if (ContextCompat.checkSelfPermission(act, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                  prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true).apply()
+                  pendingPermResult = true
+                } else {
+                  pendingPermLatch = CountDownLatch(1)
+                  ActivityCompat.requestPermissions(
+                    act,
+                    arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    PERM_REQ_CODE
+                  )
+                }
+              }
             }
           }
           "installPackages" -> {
@@ -468,13 +551,58 @@ class MainActivity : TauriActivity() {
         act.runOnUiThread { runAction(); started.countDown() }
         started.await(400, TimeUnit.MILLISECONDS)
       }
-      // Wait briefly for runtime permission dialog result (Settings screens return immediately)
-      val isRuntimeDialog = perm == "notifications" || (perm == "storage" && Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+      val isRuntimeDialog = (perm == "notifications" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ||
+        (perm == "storage" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
       if (isRuntimeDialog) {
         pendingPermLatch?.await(15, TimeUnit.SECONDS)
         return pendingPermResult
       }
       return true
+    }
+
+    /**
+     * Launches Android's Storage Access Framework OpenDocumentTree folder picker.
+     * Blocks the background JNI thread until the user picks a folder or cancels.
+     */
+    @JvmStatic
+    fun pickDownloadFolder(): String {
+      val act = activityRef?.get() ?: return ""
+      val latch = CountDownLatch(1)
+      pendingFolderLatch = latch
+      pendingFolderResult = ""
+      act.runOnUiThread {
+        try {
+          val initialUri = buildDocumentsUiUri(canonicalDownloadDir().absolutePath)
+          act.pickFolderLauncher.launch(initialUri)
+        } catch (_: Throwable) {
+          try {
+            act.pickFolderLauncher.launch(null)
+          } catch (_: Throwable) {
+            latch.countDown()
+          }
+        }
+      }
+      latch.await(60, TimeUnit.SECONDS)
+      return pendingFolderResult
+    }
+
+    private fun resolveTreeUriToPath(treeUri: Uri): String? {
+      return try {
+        val docId = DocumentsContract.getTreeDocumentId(treeUri) ?: return null
+        val parts = docId.split(":", limit = 2)
+        if (parts.size != 2) return null
+        val volume = parts[0]
+        val rel = parts[1].trimStart('/', '\\')
+        if (volume.equals("primary", ignoreCase = true)) {
+          @Suppress("DEPRECATION")
+          val base = Environment.getExternalStorageDirectory().absolutePath
+          if (rel.isEmpty()) base else "$base/$rel"
+        } else {
+          null
+        }
+      } catch (_: Throwable) {
+        null
+      }
     }
 
     @JvmStatic
@@ -504,6 +632,10 @@ class MainActivity : TauriActivity() {
           act.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
         if (vibrator == null || !vibrator.hasVibrator()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && style == "light") {
+          vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+          return true
+        }
         val ms = when (style) {
           "success" -> longArrayOf(14, 42, 22)
           "warning" -> longArrayOf(24, 36, 24)
@@ -680,26 +812,122 @@ class MainActivity : TauriActivity() {
     fun hasPendingShare(): Boolean = pendingShares.isNotEmpty()
   }
 
+  private val pickFolderLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    if (uri != null) {
+      try {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        contentResolver.takePersistableUriPermission(uri, flags)
+      } catch (_: Throwable) {}
+      val resolved = resolveTreeUriToPath(uri)
+      val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      val editor = prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true)
+      if (!resolved.isNullOrBlank() && resolved.startsWith("/")) {
+        editor.putString(KEY_CUSTOM_DIR, resolved)
+        cachedDownloadDir = resolved
+        pendingFolderResult = resolved
+      } else {
+        pendingFolderResult = resolveDefaultDownloadDir(this)
+      }
+      editor.apply()
+    }
+    pendingFolderLatch?.countDown()
+  }
+
+  private fun applySystemBarAppearance() {
+    val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.isAppearanceLightStatusBars = !nightMode
+    controller.isAppearanceLightNavigationBars = !nightMode
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = false
+    }
+    applyWebViewAlgorithmicDarkening()
+  }
+
+  private fun applyWebViewAlgorithmicDarkening() {
+    val wv = webViewRef?.get() ?: return
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+      val nightMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+      WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, nightMode)
+    }
+  }
+
+  private fun syncSafeAreaCssVars(insets: WindowInsetsCompat) {
+    val wv = webViewRef?.get() ?: return
+    val density = resources.displayMetrics.density.coerceAtLeast(1f)
+    val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+    val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+    val topPx = maxOf(sys.top, ime.top)
+    val bottomPx = maxOf(sys.bottom, ime.bottom)
+    val topDp = (topPx / density).toInt()
+    val bottomDp = (bottomPx / density).toInt()
+    wv.evaluateJavascript(
+      "document.documentElement.style.setProperty('--native-sat','${topDp}px');" +
+        "document.documentElement.style.setProperty('--native-sab','${bottomDp}px');",
+      null
+    )
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     activityRef = WeakReference(this)
+    applySystemBarAppearance()
+    findViewById<View>(android.R.id.content)?.let { content ->
+      ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+        syncSafeAreaCssVars(insets)
+        insets
+      }
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val lp = window.attributes
+      lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+      window.attributes = lp
+    }
     ensureNotificationChannels(this)
     resolveDefaultDownloadDir(this)
     handleShareIntent(intent, notifyWebView = false)
   }
 
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    applySystemBarAppearance()
+    ViewCompat.requestApplyInsets(window.decorView)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    applySystemBarAppearance()
+    mainHandler.post {
+      webViewRef?.get()?.evaluateJavascript(
+        "window.dispatchEvent(new Event('rism:resume'))",
+        null
+      )
+    }
+  }
+
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     if (requestCode == PERM_REQ_CODE) {
-      pendingPermResult = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+      val granted = grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+      if (pendingPermKind == "storage" && granted) {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+          .edit()
+          .putBoolean(KEY_STORAGE_GRANTED, true)
+          .apply()
+      }
+      pendingPermResult = granted
       pendingPermLatch?.countDown()
     }
   }
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    webView.setBackgroundColor(Color.TRANSPARENT)
+    webView.overScrollMode = View.OVER_SCROLL_NEVER
     webViewRef = WeakReference(webView)
+    applyWebViewAlgorithmicDarkening()
+    ViewCompat.requestApplyInsets(webView)
     if (pendingShares.isNotEmpty()) {
       webView.postDelayed({
         webView.evaluateJavascript(

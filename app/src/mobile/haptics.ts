@@ -1,11 +1,13 @@
 // Subtle native Android haptics (with safe web fallback, never blocks UI).
 import { api, inTauri } from "../lib/api";
+import { isReducedMotion, resolveMotion } from "../lib/store";
 import { useApp } from "../lib/store";
 
 export type HapticStyle = "light" | "success" | "warning" | "error";
 
 export function haptic(style: HapticStyle = "light"): void {
-  if (useApp.getState().settings?.appearance.motion === "reduced") return;
+  const pref = useApp.getState().settings?.appearance.motion;
+  if (pref && isReducedMotion(resolveMotion(pref))) return;
   if (inTauri) {
     void api.mobileVibrateHaptic(style).catch(() => undefined);
     return;
