@@ -2,6 +2,7 @@ package app.rism.manager
 
 import android.Manifest
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -728,7 +729,6 @@ class MainActivity : TauriActivity() {
       val act = activityRef?.get()
       val ctx = act?.applicationContext ?: appContextRef?.get() ?: return false
       return try {
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         // Direct update via startService only when safe; never crashes if app is backgrounded.
         val intent = Intent(ctx, RismDownloadService::class.java).apply {
           action = ACTION_UPDATE
