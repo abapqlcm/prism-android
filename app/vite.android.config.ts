@@ -1,14 +1,33 @@
-import { defineConfig } from "vite";
+import { readFileSync } from "node:fs";
+import { defineConfig, type Plugin } from "vite";
+import react from "@vitejs/plugin-react";
 
-// Minimal Android frontend build: a static placeholder page (no React app
-// bundle yet). The desktop UI keeps its own config (vite.config.ts) and is not
-// built for Android until the mobile shell work starts (ANDROID_PORT.md B6).
+/**
+ * Serves index.html with src/mobile/main.tsx as its entry script during Android
+ * builds, so desktop views, secondary windows, and the mock backend are never
+ * bundled into the Android APK.
+ */
+function androidMobileEntry(): Plugin {
+  return {
+    name: "prism-android-mobile-entry",
+    enforce: "pre",
+    load(id) {
+      if (id.endsWith("/index.html") || id === "index.html") {
+        const html = readFileSync(id, "utf8");
+        return html.replace('src="/src/main.tsx"', 'src="/src/mobile/main.tsx"');
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [],
+  plugins: [androidMobileEntry(), react()],
   clearScreen: false,
   build: {
     target: "es2022",
     outDir: "dist-android",
     emptyOutDir: true,
+    sourcemap: false,
   },
 });

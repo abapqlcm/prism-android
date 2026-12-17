@@ -1,21 +1,27 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Prism Android Release ProGuard / R8 rules
+# Keep all Wry, Tauri, and MainActivity classes/methods invoked from Rust via JNI
+# or WebView JavaScript interfaces.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keep class dev.prism.manager.** { *; }
+-keep class * extends android.app.Activity { *; }
+-keep class * extends androidx.appcompat.app.AppCompatActivity { *; }
+-keep class * extends androidx.core.content.FileProvider { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+-keepclassmembers class * {
+  native <methods>;
+  @android.webkit.JavascriptInterface <methods>;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+-keep class * extends android.webkit.WebViewClient { *; }
+-keep class * extends android.webkit.WebChromeClient { *; }
+-keep class * extends android.webkit.WebView { *; }
+
+# Keep Tauri plugin classes invoked via JNI / reflection
+-keep class app.tauri.** { *; }
+-keep class com.tauri.** { *; }
+
+# Strip verbose debug logs in release
+-assumenosideeffects class android.util.Log {
+  public static int d(...);
+  public static int v(...);
+}

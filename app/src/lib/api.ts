@@ -341,6 +341,7 @@ export const api = {
   setAutostart: (enabled: boolean) => invoke<boolean>("set_autostart", { enabled }),
   quit: () => invoke<void>("quit_app"),
   freeSpace: (path: string) => invoke<number | null>("free_space", { path }),
+  takePendingShare: () => invoke<string | null>("take_pending_share"),
 };
 
 export interface ToolInfo {

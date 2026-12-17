@@ -14,6 +14,11 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val ciKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val ciKeystorePass = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val ciKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val ciKeyPass = System.getenv("ANDROID_KEY_PASSWORD")
+
 android {
     compileSdk = 35
     namespace = "dev.prism.manager"
@@ -23,7 +28,17 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.3.4")
+    }
+    signingConfigs {
+        if (!ciKeystorePath.isNullOrBlank() && file(ciKeystorePath).exists()) {
+            create("release") {
+                storeFile = file(ciKeystorePath)
+                storePassword = ciKeystorePass ?: ""
+                keyAlias = ciKeyAlias ?: "prism"
+                keyPassword = ciKeyPass ?: ciKeystorePass ?: ""
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -36,13 +51,35 @@ android {
             }
         }
         getByName("release") {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            isJniDebuggable = false
+            ndk {
+                debugSymbolLevel = "none"
+            }
             proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
                 *fileTree(".") {
                   include("**/*.pro")
                   exclude("build/**")
+                  exclude("proguard-rules.pro")
                 }.files.toTypedArray()
+            )
+        }
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+        resources {
+            excludes += listOf(
+                "META-INF/*.kotlin_module",
+                "DebugProbesKt.bin",
+                "META-INF/*.version",
+                "kotlin/**",
             )
         }
     }

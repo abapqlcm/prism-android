@@ -1,8 +1,9 @@
 name: Android CI
 
-# Minimal Android debug APK build for the Prism Android port.
-# Full log stays in GitHub Actions; features are ported incrementally
-# (see ANDROID_PORT.md at the repository root).
+# Release Android APK (aarch64) for the Prism Android port.
+# Builds the mobile React frontend, compiles stripped LTO Rust library,
+# runs R8 minification/resource shrinking, signs the APK, and prints a
+# per-component size breakdown (see ANDROID_PORT.md).
 
 on:
   push:
@@ -18,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    name: Debug APK (aarch64)
+    name: Release APK (aarch64)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -43,10 +44,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # The runner image already ships the full Android SDK (build-tools 37.0.0,
-      # platforms android-37, NDK 27.3 default + cmdline-tools 12) with licenses
-      # pre-accepted; android-actions/setup-android@v3 breaks it with its legacy
-      # "tools" package request, so we only export the env vars.
+      # The runner image already ships the Android SDK & NDK with licenses accepted;
+      # android-actions/setup-android@v3 breaks it with its legacy 'tools' request.
       - name: Set up Android SDK environment
         run: |
           ANDROID_HOME=/usr/local/lib/android/sdk
@@ -58,29 +57,68 @@ jobs:
           ls "$ANDROID_HOME/platforms" | head -5
           ls "$ANDROID_HOME/ndk" | head -5
 
+      - name: Prepare release signing keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          KS_PATH="${{ runner.temp }}/prism-release.keystore"
+          if [ -n "$KS_B64" ]; then
+            printf "%s" "$KS_B64" | base64 -d > "$KS_PATH"
+            KS_PASS="${{ secrets.ANDROID_KEYSTORE_PASSWORD }}"
+            KS_ALIAS="${{ secrets.ANDROID_KEY_ALIAS }}"
+            KEY_PASS="${{ secrets.ANDROID_KEY_PASSWORD }}"
+          else
+            KS_PASS="prism-ci-ephemeral"
+            KS_ALIAS="prism"
+            KEY_PASS="prism-ci-ephemeral"
+            keytool -genkeypair -v -keystore "$KS_PATH" -storepass "$KS_PASS" -keypass "$KEY_PASS" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Prism Android CI, O=Prism"
+          fi
+          echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$KS_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build Android frontend (placeholder page)
-        run: npx vite build --config vite.android.config.ts
+      - name: Typecheck & build Android mobile frontend
+        run: npm run typecheck && npx vite build --config vite.android.config.ts
 
-      - name: Build debug APK (aarch64)
+      - name: Build release APK (aarch64)
         env:
-          # disable incremental compilation to reduce cache churn on CI
           CARGO_INCREMENTAL: 0
           TAURI_ANDROID_PROJECT_NAME: prism
-        run: npx tauri android build --target aarch64 --debug --config src-tauri/tauri.android.conf.json
+        run: npx tauri android build --target aarch64 --config src-tauri/tauri.android.conf.json
 
-      - name: Locate APK
+      - name: Locate APK & report size breakdown
         id: apk
         run: |
-          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -type f | head -n 1)
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" -type f | head -n 1)
+          if [ -z "$APK" ]; then
+            APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -type f | head -n 1)
+          fi
           echo "apk=$APK" >> "$GITHUB_OUTPUT"
-          echo "Found APK: $APK"
+          echo "=== APK SIZE SUMMARY ==="
+          ls -lh "$APK"
+          stat -c "Total APK bytes: %s" "$APK"
+          echo "=== APK COMPONENT BREAKDOWN ==="
+          unzip -lv "$APK" | awk '
+            /lib\/.*\.so$/ { so += $1; printf "  native .so: %10.2f MB  %s\n", $1/1048576, $8 }
+            /classes[0-9]*\.dex$/ { dex += $1 }
+            /^.*assets\// { assets += $1 }
+            /^.*res\// { res += $1 }
+            /resources\.arsc$/ { arsc += $1 }
+            END {
+              printf "  TOTAL native .so : %8.2f MB\n", so/1048576;
+              printf "  TOTAL dex (code) : %8.2f MB\n", dex/1048576;
+              printf "  TOTAL assets     : %8.2f MB\n", assets/1048576;
+              printf "  TOTAL res        : %8.2f MB\n", res/1048576;
+              printf "  TOTAL arsc       : %8.2f MB\n", arsc/1048576;
+            }'
 
-      - name: Upload APK artifact
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: prism-android-debug-aarch64
+          name: prism-android-release-aarch64
           path: app/${{ steps.apk.outputs.apk }}
           if-no-files-found: error

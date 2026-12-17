@@ -142,6 +142,7 @@ pub fn run_shell() {
             commands::quit_app,
             commands::free_space,
             commands::data_dir,
+            commands::take_pending_share,
         ])
         .build(tauri::generate_context!())
     {

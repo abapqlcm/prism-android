@@ -1,7 +1,6 @@
 // Current-window controls. All are no-ops outside Tauri (browser preview).
 
 import { api, inTauri } from "./api";
-import { demoHost } from "./demoHost";
 
 async function current() {
   if (!inTauri) return null;
@@ -20,7 +19,7 @@ export const win = {
   /** Closes this window for good (dialogs are destroyed, not kept hidden); the main window
    * goes through the normal close request (to the tray, if enabled). */
   close: async () => {
-    demoHost()?.close(window);
+    if (!inTauri) (await import("./demoHost")).demoHost()?.close(window);
     const w = await current();
     if (!w) return;
     if (w.label === "main") await w.close();
@@ -54,15 +53,21 @@ export async function pickSavePath(defaultPath: string, filters: { name: string;
   return save({ defaultPath, filters });
 }
 
-// The clipboard goes through Rust in the app: WebView2 would show a permission prompt
-// for navigator.clipboard.readText().
+// Try the Web Clipboard API first (works directly inside Android WebView), then fall back
+// to the Rust clipboard commands on desktop.
 export async function copyText(text: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall through to Rust clipboard */
+  }
   try {
     if (inTauri) {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("clipboard_write", { text });
-    } else {
-      await navigator.clipboard.writeText(text);
     }
     return true;
   } catch {
@@ -72,14 +77,20 @@ export async function copyText(text: string) {
 
 export async function readClipboardText(): Promise<string> {
   try {
+    if (navigator.clipboard?.readText) {
+      const text = await navigator.clipboard.readText();
+      if (text) return text;
+    }
+  } catch {
+    /* fall through to Rust clipboard */
+  }
+  try {
     if (inTauri) {
       const { invoke } = await import("@tauri-apps/api/core");
       return await invoke<string>("clipboard_read");
     }
-    // The website's demo never asks to read the visitor's clipboard.
-    if (demoHost()) return "";
-    return await navigator.clipboard.readText();
   } catch {
     return "";
   }
+  return "";
 }

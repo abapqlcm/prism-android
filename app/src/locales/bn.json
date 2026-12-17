@@ -1329,5 +1329,10 @@
   "Choose the sites whose browser sign-in Prism may use for downloads.": "ডাউনলোডের সময় Prism কোন কোন সাইটের ব্রাউজার সাইন-ইন ব্যবহার করতে পারবে তা বেছে নিন।",
   "Persian": "ফারসি",
   "Prism speaks Persian.": "Prism এখন ফারসি ভাষায় ব্যবহার করতে পারেন।",
-  "Audio in more formats, faster torrents, a system title bar and Persian.": "আরও ফরম্যাটে অডিও, দ্রুততর টরেন্ট, সিস্টেমের টাইটেল বার ও ফারসি ভাষা।"
+  "Audio in more formats, faster torrents, a system title bar and Persian.": "আরও ফরম্যাটে অডিও, দ্রুততর টরেন্ট, সিস্টেমের টাইটেল বার ও ফারসি ভাষা।",
+  "Paste a link or share one to Prism from any app.": "Paste a link or share one to Prism from any app.",
+  "Share to Prism": "Share to Prism",
+  "Tap Share in your browser or any app and choose Prism to download right away.": "Tap Share in your browser or any app and choose Prism to download right away.",
+  "Speed limiter": "Speed limiter",
+  "More": "More"
 }

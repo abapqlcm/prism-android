@@ -324,6 +324,37 @@ exists (B8). To be verified on device with the next green APK.
   `prism-android-debug-aarch64` built with the real frontend + mobile shell.
   **This APK is the one to install for the on-device check.**
 
+### Step 6 — Native Android Mobile UI, Share Intent & Release Size Optimization (done, awaiting CI size verification)
+
+Replaced the cramped desktop React shell on Android with a dedicated, touch-first mobile UI layer while keeping `prism-core` and `prism-engine` untouched.
+
+#### What was built
+
+1. **Dedicated Android Mobile UI (`app/src/mobile/`)**:
+   - **Isolated entry (`vite.android.config.ts` + `src/mobile/main.tsx`)**: Vite swaps the HTML entry during Android builds to `src/mobile/main.tsx`, completely excluding desktop chrome (`MainWindow`, `Sidebar`, `DownloadTable`, 11 secondary desktop windows, `demoHost`/`mock` desktop chrome) from the APK bundle. Desktop `vite.config.ts` remains untouched.
+   - **Bottom Navigation + FAB (`MobileNavChrome.tsx`)**: 4 isolated full-width single-column tabs (`Downloads`, `Queues`, `Categories`, `Settings`) with animated spring pill indicator and active-download badge, plus a contextual Floating Action Button (Add URL on Downloads, New Queue on Queues, New Category on Categories).
+   - **Downloads tab (`DownloadsPage.tsx`, `DownloadCard.tsx`)**:
+     - Segmented status tabs (`All`, `Active`, `Completed`, `Paused`, `Failed`) with spring sliding pill + live counts, horizontal category filter chips, expandable touch search bar, speed limiter banner, and live speed readout pill in the top bar.
+     - Elevated rounded download cards with color-coded file-type tiles (or video thumbnail), status chip, single-tap Pause/Resume/Open circular button, animated shimmer progress bar (GPU `scaleX`, tabular numbers for bytes/speed/ETA/connections), and explicit error box for failed items.
+     - **Mobile gestures (`SwipeableCard.tsx`, `PullToRefresh.tsx`)**: Left-swipe reveals Delete (with Undo via Toast or confirmation dialog), right-swipe triggers Pause/Resume (or Open for completed items), vertical-scroll-safe touch locking, RTL-aware, plus Pull-to-Refresh on scrollable tabs.
+   - **Bottom Sheets & Dialogs (`BottomSheet.tsx`, `AddUrlSheet.tsx`, `BatchSheet.tsx`, `ItemDetailsSheet.tsx`, `EntityFormSheets.tsx`, `StatsAndDeleteSheets.tsx`)**: Drag-handle-dismissible native-feeling bottom sheets for Add URL (with clipboard paste + probe + category/queue/auth options + Share to Prism guide), Batch download (paste list or URL pattern), Download Details (live speed chart, multi-segment `FileMap`, `ConnectionLanes`, copy URL, open/reveal/redownload, pin, category/queue assignment), Queue/Category editors, Statistics, and Delete confirmation.
+   - **Queues, Categories & Mobile Settings (`QueuesPage.tsx`, `CategoriesPage.tsx`, `SettingsPage.tsx`)**: Full-width grouped Material-style preference rows and switches (Theme Dark/Light/System, 6 Accent swatches, Motion System/Full/Reduced, Download folder, Simultaneous downloads, Connections, Speed limiter, Notifications, Trash, Language with 17 locales incl. Persian RTL, HTTP version, Free space via Android `StatFs` JNI fallback, Statistics, About).
+   - **Visual polish & zero desktop noise**: Dark Obsidian theme (with optional Light/System), edge-to-edge Android status/navigation bars (`viewport-fit=cover`, `themes.xml` / `values-night/themes.xml`), shimmer skeleton loading (`MobileBootSkeleton`), tailored Empty States, GPU-only Motion animations respecting `reducedMotion`, and zero desktop hints (no right-click, Ctrl+K, browser extensions, file drag-and-drop, or tray copy).
+   - **i18n**: Added 5 new mobile strings across all 16 non-English locale catalogs (with full Persian translations in `fa.json`).
+
+2. **Android Share Intent (`ACTION_SEND`)**:
+   - `AndroidManifest.xml`: Added `ACTION_SEND` (`text/plain`) intent filter on singleTask `.MainActivity`.
+   - `MainActivity.kt`: Extracts HTTP/HTTPS/FTP/Magnet URLs from `Intent.EXTRA_TEXT` on both cold start (`onCreate`) and warm start (`onNewIntent`), queues them safely in `ConcurrentLinkedQueue`, and signals the WebView via `prism:share-ready`.
+   - `app/src-tauri/src/mobile/{mod.rs,commands.rs}`: Registered `take_pending_share` Tauri command using JNI (`jni 0.21` + `ndk-context 0.1`, looking up `MainActivity` through the app `ClassLoader` so it works safely from Tokio worker threads) plus Android `StatFs` fallback for `free_space`.
+   - `MobileApp.tsx`: Consumes pending shared URLs on launch and warm resume, automatically opening `AddUrlSheet` prefilled and ready to probe.
+
+3. **APK Release Size Optimization (target < 50 MB)**:
+   - **Root causes of the previous ~199–500 MB APK**: CI was building `--debug` (unoptimized `dev` profile + full DWARF debug info + `jniLibs.keepDebugSymbols` on `libprism_app.so`), `isMinifyEnabled = false` / `isShrinkResources = false` in Gradle, and bundling all 11 desktop windows + 1.5 MB desktop chunks.
+   - **Fixes applied**:
+     - Root `Cargo.toml` `[profile.release]`: `opt-level = "s"`, `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, `debug = false`.
+     - `app/build.gradle.kts`: `isMinifyEnabled = true`, `isShrinkResources = true`, `ndk.debugSymbolLevel = "none"`, Kotlin metadata packaging excludes, safe `proguard-rules.pro` keeping all `dev.prism.manager.**` / Wry / Tauri JNI classes, and env-driven release signing (`ANDROID_KEYSTORE_*`).
+     - `.github/workflows/android-ci.yml`: Switched CI to build a signed **Release APK (`aarch64`)**, uploads artifact `prism-android-release-aarch64`, and prints an exact per-component APK size breakdown (`libprism_app.so`, `classes*.dex`, `assets/`, `res/`, `resources.arsc`).
+
 ---
 
 ## Current status (updated after each step)
@@ -342,6 +373,7 @@ exists (B8). To be verified on device with the next green APK.
 | Repo cleanup (desktop-only content) | ✅ Step 4 — desktop trees removed, root docs rewritten for Android, structure recorded above; CI re-verified green after the push |
 | Mobile shell (Core + commands + events) | ✅ Step 5 — black screen diagnosed (no `bootstrap` handler); real shell added under `app/src-tauri/src/mobile/`; pending on-device verification |
 | CI after Step 5 | ✅ run 49948494780 (commit `a04baca`) green — APK now contains the real React UI + Core-backed shell |
+| Native Android UI + Share Intent + Release CI | 🚧 Step 6 implemented (mobile UI, `ACTION_SEND` share intent, release LTO/strip/R8 CI); pushing to CI for release APK verification |
 
 ## Next step (for the next session)
 

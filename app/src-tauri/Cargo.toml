@@ -42,6 +42,10 @@ tempfile = { workspace = true }
 # Desktop-only shell dependencies (obstacles A1-A7, A9-A11 in ANDROID_PORT.md):
 # native host/torrent/video glue, tray, autostart, window state, global shortcuts,
 # signed updater, vibrancy, clipboard backend. The Android build compiles without them.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
 [target.'cfg(not(target_os = "android"))'.dependencies]
 prism-native-host = { path = "../../crates/prism-native-host" }
 prism-torrent = { path = "../../crates/prism-torrent" }

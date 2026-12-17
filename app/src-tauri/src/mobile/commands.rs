@@ -885,7 +885,18 @@ pub async fn quit_app(app: AppHandle) {
 
 #[tauri::command]
 pub async fn free_space(path: PathBuf) -> CmdResult<Option<u64>> {
-    Ok(prism_core::platform::available_space(&path))
+    let direct = prism_core::platform::available_space(&path);
+    if direct.is_some() {
+        return Ok(direct);
+    }
+    #[cfg(target_os = "android")]
+    {
+        Ok(android_jni::available_space_android(&path))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(None)
+    }
 }
 
 /// The diagnostics dialog shows the data dir; the desktop version hides it for MSIX (packaged.rs).
@@ -911,4 +922,165 @@ fn apply_appearance(app: &AppHandle, settings: &Settings) {
         "core",
         &prism_core::events::CoreEvent::SettingsChanged(Box::new(settings.clone())),
     );
+}
+
+
+// ----- Android Share Intent & Clipboard (JNI bridge to MainActivity) --------------------------
+
+/// Pops the next URL queued by Android's `ACTION_SEND` share intent in `MainActivity`.
+/// Returns `None` when the app was launched normally or the queue is empty.
+#[tauri::command]
+pub async fn take_pending_share() -> CmdResult<Option<String>> {
+    #[cfg(target_os = "android")]
+    {
+        Ok(android_jni::take_pending_share())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(None)
+    }
+}
+
+#[cfg(target_os = "android")]
+mod android_jni {
+    use jni::objects::{JObject, JString, JValue};
+
+    fn with_env<T>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &JObject<'_>) -> Option<T>) -> Option<T> {
+        // ndk-context is initialized by tao in Activity.onCreate before the webview loads.
+        let ctx = std::panic::catch_unwind(ndk_context::android_context).ok()?;
+        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
+        let mut env = vm.attach_current_thread_permanently().ok()?;
+        let ctx_obj = unsafe { JObject::from_raw(ctx.context().cast()) };
+        f(&mut env, &ctx_obj)
+    }
+
+    fn clear_exc(env: &mut jni::JNIEnv<'_>) {
+        if env.exception_check().unwrap_or(false) {
+            let _ = env.exception_clear();
+        }
+    }
+
+    /// Look up an app class (such as MainActivity) via the app ClassLoader — safe from any thread.
+    fn load_app_class(env: &mut jni::JNIEnv<'_>, ctx: &JObject<'_>, dot_name: &str) -> Option<jni::objects::JClass<'_>> {
+        let loader = match env.call_method(ctx, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]) {
+            Ok(v) => match v.l() {
+                Ok(o) if !o.is_null() => o,
+                _ => {
+                    clear_exc(env);
+                    return None;
+                }
+            },
+            Err(_) => {
+                clear_exc(env);
+                return None;
+            }
+        };
+        let jname = match env.new_string(dot_name) {
+            Ok(s) => s,
+            Err(_) => {
+                clear_exc(env);
+                return None;
+            }
+        };
+        let cls_obj = match env.call_method(
+            &loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&jname)],
+        ) {
+            Ok(v) => match v.l() {
+                Ok(o) if !o.is_null() => o,
+                _ => {
+                    clear_exc(env);
+                    return None;
+                }
+            },
+            Err(_) => {
+                clear_exc(env);
+                return None;
+            }
+        };
+        Some(jni::objects::JClass::from(cls_obj))
+    }
+
+    pub fn available_space_android(path: &std::path::Path) -> Option<u64> {
+        let path_str = path.to_string_lossy().to_string();
+        with_env(|env, _ctx| {
+            let cls = match env.find_class("android/os/StatFs") {
+                Ok(c) => c,
+                Err(_) => {
+                    clear_exc(env);
+                    return None;
+                }
+            };
+            let jpath = match env.new_string(path_str.as_str()) {
+                Ok(s) => s,
+                Err(_) => {
+                    clear_exc(env);
+                    return None;
+                }
+            };
+            let stat = match env.new_object(cls, "(Ljava/lang/String;)V", &[JValue::Object(&jpath)]) {
+                Ok(o) => o,
+                Err(_) => {
+                    clear_exc(env);
+                    return None;
+                }
+            };
+            let avail = match env.call_method(&stat, "getAvailableBytes", "()J", &[]) {
+                Ok(v) => match v.j() {
+                    Ok(n) => n,
+                    Err(_) => {
+                        clear_exc(env);
+                        return None;
+                    }
+                },
+                Err(_) => {
+                    clear_exc(env);
+                    return None;
+                }
+            };
+            u64::try_from(avail).ok()
+        })
+    }
+
+    pub fn take_pending_share() -> Option<String> {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "dev.prism.manager.MainActivity").or_else(|| {
+                clear_exc(env);
+                None
+            })?;
+            let val = match env.call_static_method(cls, "takePendingShare", "()Ljava/lang/String;", &[]) {
+                Ok(v) => v,
+                Err(_) => {
+                    clear_exc(env);
+                    return None;
+                }
+            };
+            let obj = match val.l() {
+                Ok(o) => o,
+                Err(_) => {
+                    clear_exc(env);
+                    return None;
+                }
+            };
+            if obj.is_null() {
+                return None;
+            }
+            let jstr = JString::from(obj);
+            let s = match env.get_string(&jstr) {
+                Ok(v) => v.to_string_lossy().to_string(),
+                Err(_) => {
+                    clear_exc(env);
+                    return None;
+                }
+            };
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        })
+    }
 }
