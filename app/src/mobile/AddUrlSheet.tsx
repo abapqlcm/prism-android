@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Icon } from "../design/icons";
-import { api, type CaptureDecision } from "../lib/api";
+import { api, onCoreEvent, type CaptureDecision } from "../lib/api";
 import { formatBytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { displayName } from "../lib/present";
@@ -39,6 +39,30 @@ export function AddUrlSheet({
   const [submitting, setSubmitting] = useState(false);
   const [capture, setCapture] = useState<CaptureInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pasting, setPasting] = useState(false);
+
+  // Keep probed metadata (real fileName, size, category, resumable) in sync as Core emits CaptureUpdated.
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void onCoreEvent((ev) => {
+      if (!active || ev.type !== "captureUpdated") return;
+      setCapture((prev) => {
+        if (!prev || prev.id !== ev.payload.id) return prev;
+        if (ev.payload.fileName) setFileName(ev.payload.fileName);
+        if (ev.payload.category) setCategory(ev.payload.category);
+        return ev.payload;
+      });
+    }).then((fn) => {
+      if (!active) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -121,17 +145,24 @@ export function AddUrlSheet({
   };
 
   const handlePaste = async () => {
-    let text = await readClipboardText();
-    if (!text && navigator.clipboard?.readText) {
-      text = await navigator.clipboard.readText().catch(() => "");
-    }
-    if (text.trim()) {
-      setUrl(text.trim());
-      if (/^(https?|ftps?|magnet):/i.test(text.trim())) {
-        void probeUrl(text.trim());
+    if (pasting) return;
+    setPasting(true);
+    try {
+      const raw = await readClipboardText();
+      const trimmed = raw.trim();
+      const urlMatch = trimmed.match(/(?:https?|ftps?|magnet):[^\s<>"']+/i);
+      const extracted = (urlMatch ? urlMatch[0] : trimmed).replace(/[.,;)\]]+$/, "");
+      if (extracted) {
+        setUrl(extracted);
+        setError(null);
+        if (/^(https?|ftps?|magnet):/i.test(extracted)) {
+          void probeUrl(extracted);
+        }
+      } else {
+        toast(t("Clipboard"), { ms: 1800 });
       }
-    } else {
-      toast(t("Clipboard"), { ms: 1800 });
+    } finally {
+      setPasting(false);
     }
   };
 
@@ -201,42 +232,46 @@ export function AddUrlSheet({
       ) : null}
 
       <div className="m-field">
-        <div className="m-label">
+        <label className="m-label" htmlFor="m-add-url-input">
           <span>{t("Address")}</span>
+        </label>
+        <div className="m-input-row">
+          <input
+            id="m-add-url-input"
+            className="m-input"
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            placeholder="https://example.com/file.zip"
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              if (capture) {
+                void api.cancelCapture(capture.id).catch(() => undefined);
+                setCapture(null);
+              }
+              setError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && url.trim()) {
+                e.preventDefault();
+                if (!capture) void probeUrl(url);
+                else void handleSubmit();
+              }
+            }}
+          />
           <button
             type="button"
-            className="m-btn m-btn--sm m-btn--tonal"
+            className="m-btn m-btn--sm m-btn--tonal m-paste-btn"
+            disabled={pasting}
             onClick={() => void handlePaste()}
           >
-            <Icon name="clipboard" size={15} />
+            <Icon name="clipboard" size={16} />
             <span>{t("Clipboard")}</span>
           </button>
         </div>
-        <input
-          className="m-input"
-          type="url"
-          inputMode="url"
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="none"
-          placeholder="https://example.com/file.zip"
-          value={url}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            if (capture) {
-              void api.cancelCapture(capture.id).catch(() => undefined);
-              setCapture(null);
-            }
-            setError(null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && url.trim()) {
-              e.preventDefault();
-              if (!capture) void probeUrl(url);
-              else void handleSubmit();
-            }
-          }}
-        />
       </div>
 
       {error ? <div className="m-card__err">{error}</div> : null}

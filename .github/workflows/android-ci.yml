@@ -112,6 +112,7 @@ jobs:
       - name: Verify Rism/<Category> real download & path tests (Rust)
         working-directory: .
         run: |
+          cargo test --manifest-path Cargo.toml -p prism-engine --lib http::client::tests:: -- --nocapture
           cargo test --manifest-path Cargo.toml -p prism-core --lib categories::tests:: -- --nocapture
           cargo test --manifest-path Cargo.toml -p prism-core --lib rism_download_dir_sorts_apk_and_programs_and_completes -- --nocapture
 

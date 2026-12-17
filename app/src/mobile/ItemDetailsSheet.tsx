@@ -56,6 +56,15 @@ export function ItemDetailsSheet({
   const completed = item.status === "completed";
   const speed = prog?.speed ?? 0;
   const eta = prog?.etaSecs ?? null;
+  const conns = prog?.connections ?? item.connections;
+  const effectiveEta =
+    eta != null && eta > 0
+      ? eta
+      : prog && speed > 0 && prog.size && prog.size > prog.downloaded
+        ? Math.ceil((prog.size - prog.downloaded) / speed)
+        : null;
+  const fallbackHistory = details?.speedHistory?.length ? details.speedHistory : [speed, speed];
+  const peakSpeed = fallbackHistory.length > 0 ? Math.max(speed, ...fallbackHistory) : speed;
   const inTrash = item.trashed;
 
   const doCopy = async () => {
@@ -183,23 +192,52 @@ export function ItemDetailsSheet({
       <div className="m-metrics m-tnum">
         <div className="m-metric">
           <span className="m-metric__k">{t("Status")}</span>
-          <span className="m-metric__v">{st.label}</span>
+          <span className="m-metric__v">
+            {st.label}
+            {pct != null ? ` · ${formatPct(pct)}` : ""}
+          </span>
         </div>
         <div className="m-metric">
           <span className="m-metric__k">{t("Speed")}</span>
-          <span className="m-metric__v">{speed > 0 ? formatSpeed(speed) : "—"}</span>
+          <span className="m-metric__v">
+            {speed > 0
+              ? formatSpeed(speed)
+              : peakSpeed > 0
+                ? `${t("Peak")} ${formatSpeed(peakSpeed)}`
+                : "—"}
+          </span>
+        </div>
+        <div className="m-metric">
+          <span className="m-metric__k">{t("Time left")}</span>
+          <span className="m-metric__v">{effectiveEta != null && effectiveEta > 0 ? formatDuration(effectiveEta) : "—"}</span>
+        </div>
+        <div className="m-metric">
+          <span className="m-metric__k">{t("Connections")}</span>
+          <span className="m-metric__v">{conns > 0 ? `${conns} / ${item.connections}` : String(item.connections)}</span>
         </div>
         <div className="m-metric">
           <span className="m-metric__k">{t("Added")}</span>
-          <span className="m-metric__v">{eta != null && eta > 0 ? formatDuration(eta) : "—"}</span>
+          <span className="m-metric__v">{formatDate(item.addedAt)}</span>
+        </div>
+        <div className="m-metric">
+          <span className="m-metric__k">{t("Peak")}</span>
+          <span className="m-metric__v">{peakSpeed > 0 ? formatSpeed(peakSpeed) : "—"}</span>
         </div>
       </div>
 
-      {details?.speedHistory && details.speedHistory.length > 1 ? (
-        <div className="m-detail-box">
-          <SpeedChart samples={details.speedHistory} height={110} labels={false} />
+      <div className="m-detail-box m-speed-chart-box">
+        <div className="m-label">
+          <span>{t("Speed")}</span>
+          <span className="m-tnum">
+            {speed > 0
+              ? formatSpeed(speed)
+              : peakSpeed > 0
+                ? `${t("Peak")} ${formatSpeed(peakSpeed)}`
+                : "—"}
+          </span>
         </div>
-      ) : null}
+        <SpeedChart samples={fallbackHistory} height={116} labels={false} />
+      </div>
 
       {details && details.segments.length > 0 && (item.size ?? 0) > 0 ? (
         <div className="m-detail-box">

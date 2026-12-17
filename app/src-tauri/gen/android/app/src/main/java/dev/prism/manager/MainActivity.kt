@@ -1,10 +1,12 @@
 package dev.prism.manager
 
 import android.content.Context
+import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Looper
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import java.io.File
@@ -43,23 +45,24 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * Returns a guaranteed-writable absolute download directory named "Rism".
-     * Prefers public Downloads/Rism if already accessible; falls back to the
-     * app-specific external files Download/Rism dir (zero permissions needed).
+     * Returns a guaranteed-writable absolute standalone "Rism" directory
+     * (never nested under "Download/Rism"), probing writability before accepting.
      */
+    @Suppress("DEPRECATION")
     fun resolveDefaultDownloadDir(ctx: Context): String {
       val appCtx = ctx.applicationContext
-      @Suppress("DEPRECATION")
-      val publicDir = File(
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-        APP_FOLDER
+      val candidates = listOf(
+        File(Environment.getExternalStorageDirectory(), APP_FOLDER),
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), APP_FOLDER)
       )
-      if (publicDir.isAbsolute && isWritable(publicDir)) {
-        cachedDownloadDir = publicDir.absolutePath
-        return publicDir.absolutePath
+      for (candidate in candidates) {
+        if (candidate.isAbsolute && isWritable(candidate)) {
+          cachedDownloadDir = candidate.absolutePath
+          return candidate.absolutePath
+        }
       }
 
-      val extBase = appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+      val extBase = appCtx.getExternalFilesDir(null)
       if (extBase != null) {
         val appDir = File(extBase, APP_FOLDER)
         if (appDir.isAbsolute && isWritable(appDir)) {
@@ -68,10 +71,70 @@ class MainActivity : TauriActivity() {
         }
       }
 
-      val internal = File(File(appCtx.filesDir, "Download"), APP_FOLDER)
+      val internal = File(appCtx.filesDir, APP_FOLDER)
       internal.mkdirs()
       cachedDownloadDir = internal.absolutePath
       return internal.absolutePath
+    }
+
+    @JvmStatic
+    fun readClipboardText(): String {
+      val act = activityRef?.get() ?: return ""
+      if (Looper.myLooper() == Looper.getMainLooper()) return readClipboardOnMain(act)
+      return try {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var result = ""
+        act.runOnUiThread {
+          result = readClipboardOnMain(act)
+          latch.countDown()
+        }
+        latch.await(600, java.util.concurrent.TimeUnit.MILLISECONDS)
+        result
+      } catch (_: Throwable) {
+        ""
+      }
+    }
+
+    private fun readClipboardOnMain(act: MainActivity): String {
+      return try {
+        val cm = act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = cm?.primaryClip
+        if (clip != null && clip.itemCount > 0) {
+          clip.getItemAt(0).coerceToText(act)?.toString()?.takeIf { it.isNotBlank() } ?: ""
+        } else {
+          ""
+        }
+      } catch (_: Throwable) {
+        ""
+      }
+    }
+
+    @JvmStatic
+    fun writeClipboardText(text: String): Boolean {
+      val act = activityRef?.get() ?: return false
+      if (Looper.myLooper() == Looper.getMainLooper()) return writeClipboardOnMain(act, text)
+      return try {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        act.runOnUiThread {
+          ok = writeClipboardOnMain(act, text)
+          latch.countDown()
+        }
+        latch.await(600, java.util.concurrent.TimeUnit.MILLISECONDS)
+        ok
+      } catch (_: Throwable) {
+        false
+      }
+    }
+
+    private fun writeClipboardOnMain(act: MainActivity, text: String): Boolean {
+      return try {
+        val cm = act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Rism", text))
+        true
+      } catch (_: Throwable) {
+        false
+      }
     }
 
     @JvmStatic

@@ -4689,7 +4689,9 @@ dependencies = [
  "anyhow",
  "arboard",
  "drag",
+ "jni 0.21.1",
  "libc",
+ "ndk-context",
  "prism-core",
  "prism-native-host",
  "prism-torrent",
@@ -4801,6 +4803,7 @@ dependencies = [
  "unftp-sbe-fs",
  "url",
  "uuid",
+ "webpki-root-certs",
  "windows-sys 0.61.2",
 ]
 

@@ -91,12 +91,23 @@ pub(crate) fn ensure_writable_download_dir(app: &AppHandle) -> PathBuf {
 /// build) before capturing or starting downloads so category subfolders are always absolute.
 fn ensure_core_download_dir(core: &Core) {
     let current = core.settings().downloads.default_dir;
-    let needs_fix = !current.is_absolute()
-        || std::fs::create_dir_all(&current).is_err();
+    let current_str = current.to_string_lossy();
+    let norm = current_str.trim_end_matches(['/', '\\']);
+    let stale = norm.ends_with("/Download/Rism")
+        || norm.ends_with("/Download/Prism")
+        || norm.ends_with("/files/Download")
+        || norm.ends_with("/files/Downloads");
+    let needs_fix = !current.is_absolute() || stale || std::fs::create_dir_all(&current).is_err();
     if needs_fix {
         let fallback = android_default_dir();
         if fallback.is_absolute() {
             let _ = std::fs::create_dir_all(&fallback);
+            unsafe {
+                std::env::set_var(
+                    prism_core::paths::DOWNLOAD_DIR_ENV,
+                    fallback.to_string_lossy().as_ref(),
+                );
+            }
             if fallback != current {
                 let _ = core.update_settings(&serde_json::json!({
                     "downloads": { "defaultDir": fallback.to_string_lossy() }
@@ -204,6 +215,26 @@ pub async fn confirm_capture(
     decision: CaptureDecision,
 ) -> CmdResult<DownloadItem> {
     ensure_core_download_dir(&core);
+    let mut decision = decision;
+    if let Some(dir) = &decision.save_dir {
+        let norm = dir.to_string_lossy().trim_end_matches(['/', '\\']).to_string();
+        if norm.ends_with("/Download/Rism") || norm.ends_with("/Download/Prism") {
+            let base = core.settings().downloads.default_dir;
+            let suffix = if norm.ends_with("/Download/Rism") {
+                "Rism"
+            } else {
+                "Prism"
+            };
+            if let Some(prefix) = norm.strip_suffix(&format!("/Download/{suffix}")) {
+                let fixed = PathBuf::from(format!("{prefix}/{suffix}"));
+                decision.save_dir = Some(if fixed.is_absolute() {
+                    fixed
+                } else {
+                    base
+                });
+            }
+        }
+    }
     core.confirm_capture(decision).map_err(err)
 }
 
@@ -966,16 +997,44 @@ pub async fn read_sound_file(
     Ok(tauri::ipc::Response::new(bytes))
 }
 
-/// Android apps can't read the global clipboard without focus; the UI falls back to the
-/// webview clipboard API (A5).
+/// Reads text from Android's native ClipboardManager via JNI (with WebView fallback).
 #[tauri::command]
 pub async fn clipboard_read() -> CmdResult<String> {
-    Ok(String::new())
+    #[cfg(target_os = "android")]
+    {
+        let text = tauri::async_runtime::spawn_blocking(|| {
+            android_jni::read_clipboard_text().unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default();
+        Ok(text)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(String::new())
+    }
 }
 
 #[tauri::command]
-pub async fn clipboard_write(_text: String) -> CmdResult<()> {
-    Err("use the webview's own copy button on Android".into())
+pub async fn clipboard_write(text: String) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        let ok = tauri::async_runtime::spawn_blocking(move || {
+            android_jni::write_clipboard_text(&text)
+        })
+        .await
+        .unwrap_or(false);
+        if ok {
+            Ok(())
+        } else {
+            Err("Could not access Android clipboard".into())
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = text;
+        Err("use the webview's own copy button on Android".into())
+    }
 }
 
 /// Desktop autostart; Android has no login autostart (the foreground service, B1, will
@@ -1200,5 +1259,28 @@ mod android_jni {
 
     pub fn take_pending_share() -> Option<String> {
         with_env(|env, ctx| call_static_string(env, ctx, "takePendingShare"))
+    }
+
+    pub fn read_clipboard_text() -> Option<String> {
+        with_env(|env, ctx| call_static_string(env, ctx, "readClipboardText"))
+    }
+
+    pub fn write_clipboard_text(text: &str) -> bool {
+        with_env(|env, ctx| {
+            let cls = load_app_class(env, ctx, "dev.prism.manager.MainActivity")?;
+            let jtext = env.new_string(text).ok()?;
+            let val = env
+                .call_static_method(
+                    cls,
+                    "writeClipboardText",
+                    "(Ljava/lang/String;)Z",
+                    &[JValue::Object(&jtext)],
+                )
+                .ok()?
+                .z()
+                .ok()?;
+            Some(val)
+        })
+        .unwrap_or(false)
     }
 }

@@ -12,24 +12,17 @@ import type { DownloadItem } from "../lib/types";
 import { attempt } from "../lib/ui";
 import { AddUrlSheet } from "./AddUrlSheet";
 import { BatchSheet } from "./BatchSheet";
+import { CardActionsSheet } from "./CardActionsSheet";
 import { CategoriesPage } from "./CategoriesPage";
 import { DownloadsPage } from "./DownloadsPage";
 import { CategoryFormSheet, QueueFormSheet } from "./EntityFormSheets";
 import { ItemDetailsSheet } from "./ItemDetailsSheet";
 import { MobileBottomNav, MobileFab, MobileTopBar } from "./MobileNavChrome";
-import { MobileBootSkeleton } from "./MobilePrimitives";
 import { MobileToastHost } from "./MobileToastHost";
 import { QueuesPage } from "./QueuesPage";
 import { SettingsPage } from "./SettingsPage";
 import { ConfirmDeleteDialog, StatsSheet } from "./StatsAndDeleteSheets";
-import { type MobileTab, useMobileUi } from "./mobileStore";
-
-const TAB_ORDER: Record<MobileTab, number> = {
-  downloads: 0,
-  queues: 1,
-  categories: 2,
-  settings: 3,
-};
+import { useMobileUi } from "./mobileStore";
 
 export function MobileApp() {
   const ready = useApp((s) => s.ready);
@@ -53,7 +46,6 @@ export function MobileApp() {
 
   const [pendingShareUrl, setPendingShareUrl] = useState<string | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
-  const prevTabIdx = useRef(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const openSharedUrl = useCallback(
@@ -148,12 +140,6 @@ export function MobileApp() {
     [openSheet],
   );
 
-  if (!ready) return <MobileBootSkeleton />;
-
-  const tabIdx = TAB_ORDER[tab];
-  const direction = tabIdx >= prevTabIdx.current ? 1 : -1;
-  prevTabIdx.current = tabIdx;
-
   const headerTitle =
     tab === "downloads"
       ? filterTrash
@@ -177,6 +163,32 @@ export function MobileApp() {
         : version
           ? t("Version {version}", { version })
           : undefined;
+
+  if (!ready) {
+    return (
+      <MotionConfig reducedMotion={reduced === "reduced" ? "always" : reduced === "full" ? "never" : "user"}>
+        <div className="m-shell">
+          <MobileTopBar
+            title="Rism"
+            totalSpeed={0}
+            activeCount={0}
+            searchOpen={false}
+            onToggleSearch={() => undefined}
+            menuOpen={false}
+            onToggleMenu={() => undefined}
+            showSearchButton={false}
+          />
+          <main className="m-main">
+            <div className="m-boot-loading" aria-busy="true" aria-label="Loading">
+              <span className="m-spin m-boot-loading__ring">
+                <Icon name="prism" size={24} />
+              </span>
+            </div>
+          </main>
+        </div>
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion={reduced === "reduced" ? "always" : reduced === "full" ? "never" : "user"}>
@@ -233,30 +245,21 @@ export function MobileApp() {
         </AnimatePresence>
 
         <main className="m-main">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={tab}
-              className="m-page-wrap"
-              initial={{ opacity: 0, x: direction * 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: direction * -20 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            >
-              {tab === "downloads" ? (
-                <DownloadsPage
-                  onOpenDetails={openDetails}
-                  onOpenAddUrl={() => openSheet({ kind: "addUrl" })}
-                  onOpenMenuAction={handleMenuAction}
-                />
-              ) : tab === "queues" ? (
-                <QueuesPage onRefresh={handleRefresh} />
-              ) : tab === "categories" ? (
-                <CategoriesPage onRefresh={handleRefresh} />
-              ) : (
-                <SettingsPage onRefresh={handleRefresh} />
-              )}
-            </motion.div>
-          </AnimatePresence>
+          <div className="m-page-wrap">
+            {tab === "downloads" ? (
+              <DownloadsPage
+                onOpenDetails={openDetails}
+                onOpenAddUrl={() => openSheet({ kind: "addUrl" })}
+                onOpenMenuAction={handleMenuAction}
+              />
+            ) : tab === "queues" ? (
+              <QueuesPage onRefresh={handleRefresh} />
+            ) : tab === "categories" ? (
+              <CategoriesPage onRefresh={handleRefresh} />
+            ) : (
+              <SettingsPage onRefresh={handleRefresh} />
+            )}
+          </div>
         </main>
 
         {/* FAB — opens Add URL on Downloads tab, New Queue on Queues, New Category on Categories */}
@@ -426,6 +429,11 @@ export function MobileApp() {
         <ItemDetailsSheet
           open={sheet?.kind === "details"}
           itemId={sheet?.kind === "details" ? sheet.itemId : null}
+          onClose={closeSheet}
+        />
+        <CardActionsSheet
+          open={sheet?.kind === "cardActions"}
+          itemId={sheet?.kind === "cardActions" ? sheet.itemId : null}
           onClose={closeSheet}
         />
         <QueueFormSheet

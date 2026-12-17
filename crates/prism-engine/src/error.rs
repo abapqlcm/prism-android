@@ -140,7 +140,20 @@ impl EngineError {
             EngineError::Http { status } => {
                 matches!(*status, 408 | 425 | 429 | 500..=599)
             }
-            EngineError::Network { .. } | EngineError::Timeout => true,
+            EngineError::Network { message } => {
+                let lower = message.to_ascii_lowercase();
+                !(lower.contains("certificate")
+                    || lower.contains("tls")
+                    || lower.contains("handshake")
+                    || lower.contains("unknown issuer")
+                    || lower.contains("self-signed")
+                    || lower.contains("self signed")
+                    || lower.contains("expired")
+                    || lower.contains("invalid dnsname")
+                    || lower.contains("not valid for name")
+                    || lower.contains("failed to lookup address"))
+            }
+            EngineError::Timeout => true,
             _ => false,
         }
     }
@@ -158,7 +171,20 @@ impl EngineError {
                 format!("The server reported an internal error (HTTP {status}). Try again later.")
             }
             EngineError::Http { status } => format!("The server responded with HTTP {status}."),
-            EngineError::Network { message } => format!("Network problem: {message}."),
+            EngineError::Network { message } => {
+                let lower = message.to_ascii_lowercase();
+                if lower.contains("certificate")
+                    || lower.contains("tls")
+                    || lower.contains("handshake")
+                    || lower.contains("unknown issuer")
+                {
+                    format!("Secure TLS connection failed: {message}.")
+                } else if lower.contains("failed to lookup address") || lower.contains("dns") {
+                    "Could not resolve the server address. Check your internet connection.".into()
+                } else {
+                    format!("Network problem: {message}.")
+                }
+            }
             EngineError::Timeout => "The connection timed out. Check your network and try again.".into(),
             EngineError::Io { message } => format!("Could not write the file: {message}."),
             EngineError::NoSpace { needed, available } => format!(
@@ -251,6 +277,18 @@ mod tests {
         assert!(EngineError::Http { status: 503 }.is_transient());
         assert!(EngineError::Http { status: 429 }.is_transient());
         assert!(EngineError::Http { status: 408 }.is_transient());
+        assert!(!EngineError::Network {
+            message: "TLS handshake failed: unknown issuer".into()
+        }
+        .is_transient());
+        assert!(!EngineError::Network {
+            message: "failed to lookup address information".into()
+        }
+        .is_transient());
+        assert!(EngineError::Network {
+            message: "connection reset by peer".into()
+        }
+        .is_transient());
         assert!(!EngineError::Http { status: 404 }.is_transient());
         assert!(!EngineError::Http { status: 410 }.is_transient());
         assert!(EngineError::Timeout.is_transient());

@@ -58,6 +58,13 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
   const snd = settings.sounds;
 
   const currentSpeedText = d.speedLimit > 0 ? formatBytes(d.speedLimit) + "/s" : t("Unlimited");
+  const maxConns = 16;
+  const clampedConns = Math.max(1, Math.min(maxConns, d.defaultConnections || 8));
+
+  const setConnections = (nextRaw: number) => {
+    const next = Math.max(1, Math.min(maxConns, nextRaw));
+    void patchSettings({ downloads: { defaultConnections: next, maxConnections: next } });
+  };
 
   const saveSpeedLimit = () => {
     const trimmed = speedInput.trim();
@@ -148,12 +155,36 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           <SettingRow
             icon="activity"
             title={t("Connections per download")}
-            value={String(d.defaultConnections)}
-            onClick={() => {
-              const steps = [4, 8, 12, 16, 24, 32];
-              const next = steps[(steps.indexOf(d.defaultConnections) + 1) % steps.length];
-              void patchSettings({ downloads: { defaultConnections: next, maxConnections: Math.max(d.maxConnections, next) } });
-            }}
+            description="1–16"
+            right={
+              <div className="m-stepper">
+                <button
+                  type="button"
+                  className="m-stepper__btn"
+                  aria-label={t("Connections per download")}
+                  disabled={clampedConns <= 1}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConnections(clampedConns - 1);
+                  }}
+                >
+                  <Icon name="minus" size={15} />
+                </button>
+                <span className="m-stepper__val m-tnum">{clampedConns}</span>
+                <button
+                  type="button"
+                  className="m-stepper__btn"
+                  aria-label={t("Connections per download")}
+                  disabled={clampedConns >= maxConns}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConnections(clampedConns + 1);
+                  }}
+                >
+                  <Icon name="plus" size={15} />
+                </button>
+              </div>
+            }
           />
           <SettingRow
             icon="speed-limiter"
@@ -212,7 +243,7 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           <SettingRow
             icon="folder-open"
             title={t("Sort into category folders")}
-            description="Video → Downloads/Video, Programs → Downloads/Programs"
+            description="Video → Rism/Video, Programs → Rism/Programs"
             right={
               <MobileSwitch
                 checked={d.useCategoryFolders}

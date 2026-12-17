@@ -26,6 +26,7 @@ export interface DownloadCardActions {
   onOpenFile: (item: DownloadItem) => void;
   onDelete: (item: DownloadItem) => void;
   onRestore: (item: DownloadItem) => void;
+  onMoreActions: (item: DownloadItem) => void;
 }
 
 interface Props {
@@ -57,6 +58,19 @@ export const DownloadCard = memo(function DownloadCard({
   const host = hostOf(item.finalUrl || item.url);
   const subMeta = metaLine(item, categories);
   const swipe = swipeLabels(inTrash, pausable, completed);
+
+  // Live ETA fallback when total & speed are known before the next 250ms tick.
+  const effectiveEta =
+    eta != null && eta > 0
+      ? eta
+      : active && speed > 0 && fraction != null
+        ? (() => {
+            const total = progress?.size ?? item.size ?? null;
+            const done = progress?.downloaded ?? item.downloaded;
+            if (total && total > done) return Math.ceil((total - done) / speed);
+            return null;
+          })()
+        : null;
 
   const cardStateClass = active
     ? "m-card--active"
@@ -121,37 +135,70 @@ export const DownloadCard = memo(function DownloadCard({
               <Icon name={st.icon} size={12} />
               <span>{st.label}</span>
             </span>
+            {!inTrash && pct != null ? (
+              <span className="m-card__pct m-tnum">{formatPct(pct)}</span>
+            ) : null}
             {subMeta ? <span className="m-truncate">{subMeta}</span> : host ? <span className="m-truncate">{host}</span> : null}
           </div>
         </div>
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.86 }}
-          className={`m-card__cta ${quickClass}`}
-          aria-label={swipe.rightLabel}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleQuickAction();
-          }}
-        >
-          <Icon name={quickIcon} size={19} />
-        </motion.button>
+        <div className="m-card__actions">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.86 }}
+            className={`m-card__cta ${quickClass}`}
+            aria-label={swipe.rightLabel}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleQuickAction();
+            }}
+          >
+            <Icon name={quickIcon} size={18} />
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.86 }}
+            className="m-card__cta m-card__cta--delete"
+            aria-label={t("Delete")}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.onDelete(item);
+            }}
+          >
+            <Icon name="delete" size={17} />
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.86 }}
+            className="m-card__cta m-card__cta--more"
+            aria-label={t("More actions")}
+            onClick={(e) => {
+              e.stopPropagation();
+              actions.onMoreActions(item);
+            }}
+          >
+            <Icon name="more-vertical" size={17} />
+          </motion.button>
+        </div>
       </div>
 
       {!inTrash ? (
         <div className="m-prog-row">
           <MobileProgressBar fraction={fraction} state={st.bar} label={item.fileName} />
           <div className="m-card__stats m-tnum">
-            <span className="m-truncate">
-              {bytesLine(item, progress) || "—"}
-              {active && conns > 0 ? ` · ${t("{count} conn", { count: conns })}` : ""}
-              {active && eta != null && eta > 0 ? ` · ${formatDuration(eta)}` : ""}
+            <span className="m-truncate">{bytesLine(item, progress) || st.detail || "—"}</span>
+            <span className="m-card__stats-end">
+              {active && conns > 0 ? (
+                <span className="m-card__stat-chip">{t("{count} conn", { count: conns })}</span>
+              ) : null}
+              {active && effectiveEta != null && effectiveEta > 0 ? (
+                <span className="m-card__stat-chip">{formatDuration(effectiveEta)}</span>
+              ) : null}
+              {active && speed > 0 ? (
+                <span className="m-card__speed">{formatSpeed(speed)}</span>
+              ) : pct != null ? (
+                <span className="m-card__pct">{formatPct(pct)}</span>
+              ) : null}
             </span>
-            {active && speed > 0 ? (
-              <span className="m-card__speed">{formatSpeed(speed)}</span>
-            ) : (
-              <span className="m-card__pct">{formatPct(pct)}</span>
-            )}
           </div>
         </div>
       ) : null}

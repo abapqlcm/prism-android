@@ -45,7 +45,7 @@ export const MobileProgressBar = memo(function MobileProgressBar({
   state: ProgressState;
   label?: string;
 }) {
-  const indeterminate = fraction == null && state === "active";
+  const indeterminate = (fraction == null || fraction <= 0) && state === "active";
   const clamped = fraction == null ? 0 : Math.max(0, Math.min(1, fraction));
   return (
     <div
@@ -143,43 +143,6 @@ export function MobileEmptyState({
           <span>{actionLabel}</span>
         </button>
       ) : null}
-    </div>
-  );
-}
-
-export function MobileSkeletonList({ count = 5 }: { count?: number }) {
-  return (
-    <div className="m-card-list" aria-busy="true" aria-label="Loading">
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="m-skel-card">
-          <div className="m-skel-row">
-            <div className="m-skel-box m-skel-tile" />
-            <div className="m-skel-lines">
-              <div className="m-skel-box m-skel-l1" />
-              <div className="m-skel-box m-skel-l2" />
-            </div>
-          </div>
-          <div className="m-skel-box m-skel-bar" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function MobileBootSkeleton() {
-  return (
-    <div className="m-shell">
-      <div className="m-topbar">
-        <div className="m-topbar__brand">
-          <Icon name="prism" size={19} />
-        </div>
-        <div className="m-topbar__titles">
-          <div className="m-topbar__title">Rism</div>
-        </div>
-      </div>
-      <div style={{ padding: "8px 16px", flex: 1, overflow: "hidden" }}>
-        <MobileSkeletonList count={6} />
-      </div>
     </div>
   );
 }

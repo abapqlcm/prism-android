@@ -117,6 +117,9 @@ export function DownloadsPage({
       void attempt(api.restoreItems([item.id]), t("Could not restore"));
       toast(t("Download restored"), { kind: "success", ms: 2400 });
     },
+    onMoreActions: (item) => {
+      openSheet({ kind: "cardActions", itemId: item.id });
+    },
   };
 
   const handleRefresh = async () => {

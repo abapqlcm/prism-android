@@ -11,6 +11,7 @@ export type MobileSheet =
   | { kind: "addUrl"; initialUrl?: string }
   | { kind: "batch" }
   | { kind: "details"; itemId: string }
+  | { kind: "cardActions"; itemId: string }
   | { kind: "queueForm"; queue?: Queue }
   | { kind: "categoryForm"; category?: Category }
   | { kind: "stats" }

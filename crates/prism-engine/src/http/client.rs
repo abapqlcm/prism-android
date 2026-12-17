@@ -14,6 +14,7 @@ pub(crate) const MAX_REDIRECTS: usize = 10;
 /// Builds the base rustls configuration: aws-lc-rs provider + the OS trust store
 /// (rustls-platform-verifier). Cloning it shares the TLS session cache, so workers of the same
 /// download resume TLS sessions instead of doing full handshakes.
+#[cfg(not(target_os = "android"))]
 pub(crate) fn base_tls_config() -> Result<rustls::ClientConfig, String> {
     use rustls_platform_verifier::BuilderVerifierExt;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
@@ -23,6 +24,27 @@ pub(crate) fn base_tls_config() -> Result<rustls::ClientConfig, String> {
         .with_platform_verifier()
         .map_err(|e| e.to_string())
         .map(|b| b.with_no_client_auth())
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn base_tls_config() -> Result<rustls::ClientConfig, String> {
+    webpki_tls_config()
+}
+
+/// Builds the Android rustls configuration using bundled Mozilla WebPKI root certificates
+/// (`webpki-root-certs`). Never relies on Android JNI Context initialization, so TLS works
+/// cleanly from any Tokio worker thread on physical Android devices.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn webpki_tls_config() -> Result<rustls::ClientConfig, String> {
+    let mut root_store = rustls::RootCertStore::empty();
+    for cert in webpki_root_certs::TLS_SERVER_ROOT_CERTS {
+        let _ = root_store.add(cert.clone());
+    }
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())
+        .map(|b| b.with_root_certificates(root_store).with_no_client_auth())
 }
 
 /// Everything needed to build a client for a download.
@@ -193,5 +215,41 @@ mod tests {
                 build_client(&spec).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn android_webpki_tls_config_builds_with_mozilla_roots() {
+        let tls = webpki_tls_config().unwrap();
+        let spec = ClientSpec {
+            proxy: ProxyConfig::System,
+            http: HttpPreference::Auto,
+            connect_timeout: Duration::from_secs(5),
+            read_timeout: Duration::from_secs(5),
+            user_agent: "Rism".into(),
+            tls,
+            pool_max_idle: 1,
+        };
+        build_client(&spec).unwrap();
+        assert!(!webpki_root_certs::TLS_SERVER_ROOT_CERTS.is_empty());
+    }
+
+    #[tokio::test]
+    async fn android_webpki_tls_completes_real_https_handshake_and_download() {
+        let mut tls = webpki_tls_config().unwrap();
+        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let client = reqwest::Client::builder()
+            .tls_backend_preconfigured(tls)
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(15))
+            .build()
+            .unwrap();
+        let resp = client
+            .get("https://raw.githubusercontent.com/abapqlcm/prism-android/android-port/LICENSE")
+            .send()
+            .await
+            .expect("real HTTPS request with Android WebPKI TLS config must succeed");
+        assert!(resp.status().is_success(), "status: {}", resp.status());
+        let body = resp.bytes().await.unwrap();
+        assert!(body.len() > 500, "expected MIT LICENSE body, got {} bytes", body.len());
     }
 }

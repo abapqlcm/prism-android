@@ -58,7 +58,10 @@ export async function pickSavePath(defaultPath: string, filters: { name: string;
 export async function copyText(text: string) {
   try {
     if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
+      await Promise.race([
+        navigator.clipboard.writeText(text),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 250)),
+      ]);
       return true;
     }
   } catch {
@@ -68,29 +71,36 @@ export async function copyText(text: string) {
     if (inTauri) {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("clipboard_write", { text });
+      return true;
     }
-    return true;
   } catch {
     return false;
   }
+  return false;
 }
 
 export async function readClipboardText(): Promise<string> {
+  // Prefer the native Android/desktop clipboard bridge when running inside Tauri:
+  // Android WebView blocks navigator.clipboard.readText() on non-secure http://tauri.localhost origins.
+  if (inTauri) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const nativeText = await invoke<string>("clipboard_read");
+      if (nativeText && nativeText.trim()) return nativeText;
+    } catch {
+      /* fall through to Web Clipboard API */
+    }
+  }
   try {
     if (navigator.clipboard?.readText) {
-      const text = await navigator.clipboard.readText();
+      const text = await Promise.race([
+        navigator.clipboard.readText(),
+        new Promise<string>((resolve) => setTimeout(() => resolve(""), 250)),
+      ]);
       if (text) return text;
     }
   } catch {
-    /* fall through to Rust clipboard */
-  }
-  try {
-    if (inTauri) {
-      const { invoke } = await import("@tauri-apps/api/core");
-      return await invoke<string>("clipboard_read");
-    }
-  } catch {
-    return "";
+    /* clipboard unavailable */
   }
   return "";
 }
