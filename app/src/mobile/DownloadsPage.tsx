@@ -246,7 +246,7 @@ export function DownloadsPage({
           <MobileEmptyState
             icon="download"
             title={t("No downloads yet")}
-            description={t("Paste a link or share one to Prism from any app.")}
+            description={t("Paste a link or share one to Rism from any app.")}
             actionLabel={t("Add URL")}
             actionIcon="plus"
             onAction={onOpenAddUrl}
@@ -260,7 +260,7 @@ export function DownloadsPage({
                 : search.trim()
                   ? t("No matches for “{search}”", { search: search.trim() })
                   : filterStatus === "active"
-                    ? t("Nothing downloading — open Prism")
+                    ? t("Nothing downloading — open Rism")
                     : t("No downloads in this category")
             }
             description={

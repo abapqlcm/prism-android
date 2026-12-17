@@ -20,6 +20,7 @@ import { useItemDetails } from "../components/useItemDetails";
 import { ConnectionLanes, FileMap, SpeedChart } from "../components/Visuals";
 import { BottomSheet } from "./BottomSheet";
 import { MobileFileTile, MobileProgressBar } from "./MobilePrimitives";
+import { friendlyDownloadError } from "./storageErrors";
 import { useMobileUi } from "./mobileStore";
 
 export function ItemDetailsSheet({
@@ -175,7 +176,9 @@ export function ItemDetailsSheet({
 
       <MobileProgressBar fraction={fraction} state={st.bar} />
 
-      {item.error ? <div className="m-card__err">{item.error}</div> : null}
+      {item.error ? (
+        <div className="m-card__err">{friendlyDownloadError(item.error)}</div>
+      ) : null}
 
       <div className="m-metrics m-tnum">
         <div className="m-metric">

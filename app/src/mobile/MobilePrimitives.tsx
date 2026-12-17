@@ -174,7 +174,7 @@ export function MobileBootSkeleton() {
           <Icon name="prism" size={19} />
         </div>
         <div className="m-topbar__titles">
-          <div className="m-topbar__title">Prism</div>
+          <div className="m-topbar__title">Rism</div>
         </div>
       </div>
       <div style={{ padding: "8px 16px", flex: 1, overflow: "hidden" }}>

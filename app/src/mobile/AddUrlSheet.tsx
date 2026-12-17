@@ -192,9 +192,9 @@ export function AddUrlSheet({
             <Icon name="prism" size={20} />
           </div>
           <div>
-            <div className="m-share-card__title">{t("Share to Prism")}</div>
+            <div className="m-share-card__title">{t("Share to Rism")}</div>
             <div className="m-share-card__text">
-              {t("Tap Share in your browser or any app and choose Prism to download right away.")}
+              {t("Tap Share in your browser or any app and choose Rism to download right away.")}
             </div>
           </div>
         </div>

@@ -167,6 +167,12 @@ impl Core {
                 db.upsert_category(&c)?;
             }
             categories = db.categories()?;
+        } else if !categories.iter().any(|c| c.id == "apk") {
+            // Ensure the built-in APK category (apk/xapk/apks) exists for databases created before it was added.
+            if let Some(apk_cat) = categories::builtin_categories().into_iter().find(|c| c.id == "apk") {
+                db.upsert_category(&apk_cat)?;
+                categories = db.categories()?;
+            }
         }
         let mut queues = db.queues()?;
         if queues.is_empty() {

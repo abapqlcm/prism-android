@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 pub const OTHER: &str = "other";
 
-/// `(id, display name, icon, extensions)` of the built-in categories, in sidebar order.
+/// `(id, display name, icon, extensions)` of the built-in categories, in UI order.
 const BUILTIN: &[(&str, &str, &str, &[&str])] = &[
+    ("apk", "APK", "cat-apk", &["apk", "xapk", "apks"]),
     (
         "video",
         "Video",
@@ -26,21 +27,12 @@ const BUILTIN: &[(&str, &str, &str, &[&str])] = &[
         ],
     ),
     (
-        "documents",
-        "Documents",
-        "cat-documents",
+        "images",
+        "Images",
+        "cat-images",
         &[
-            "csv", "doc", "docx", "epub", "md", "odp", "ods", "odt", "pdf", "pps", "ppt", "pptx",
-            "rtf", "txt", "xls", "xlsx", "xps",
-        ],
-    ),
-    (
-        "programs",
-        "Programs",
-        "cat-programs",
-        &[
-            "apk", "appimage", "bin", "deb", "dmg", "exe", "flatpak", "jar", "msi", "msix", "msu",
-            "pkg", "rpm", "run", "snap",
+            "avif", "bmp", "gif", "heic", "ico", "jpeg", "jpg", "png", "psd", "raw", "svg", "tif",
+            "tiff", "webp",
         ],
     ),
     (
@@ -54,12 +46,21 @@ const BUILTIN: &[(&str, &str, &str, &[&str])] = &[
         ],
     ),
     (
-        "images",
-        "Images",
-        "cat-images",
+        "documents",
+        "Documents",
+        "cat-documents",
         &[
-            "avif", "bmp", "gif", "heic", "ico", "jpeg", "jpg", "png", "psd", "raw", "svg", "tif",
-            "tiff", "webp",
+            "csv", "doc", "docx", "epub", "md", "odp", "ods", "odt", "pdf", "pps", "ppt", "pptx",
+            "rtf", "txt", "xls", "xlsx", "xps",
+        ],
+    ),
+    (
+        "programs",
+        "Programs",
+        "cat-programs",
+        &[
+            "appimage", "bin", "deb", "dmg", "exe", "flatpak", "jar", "msi", "msix", "msu",
+            "pkg", "rpm", "run", "snap",
         ],
     ),
     ("other", "Other", "cat-other", &[]),
@@ -120,19 +121,38 @@ pub fn classify(categories: &[Category], file_name: &str) -> String {
         .unwrap_or_else(|| OTHER.into())
 }
 
-/// Folder where a category's files are saved.
+/// Folder where a category's files are saved. Always resolves against an absolute base
+/// directory so subfolders are never created relative to the process working directory.
 pub fn save_dir_for(
     category: Option<&Category>,
     default_dir: &Path,
     use_category_folders: bool,
 ) -> PathBuf {
+    let absolute_base = |dir: &Path| -> PathBuf {
+        if dir.is_absolute() {
+            dir.to_path_buf()
+        } else {
+            let root = crate::paths::default_download_dir();
+            let trimmed = dir
+                .components()
+                .filter(|c| !matches!(c, std::path::Component::CurDir))
+                .collect::<PathBuf>();
+            if trimmed.as_os_str().is_empty() {
+                root
+            } else {
+                root.join(trimmed)
+            }
+        }
+    };
     match category {
         Some(c) => match &c.save_dir {
-            Some(dir) => dir.clone(),
-            None if use_category_folders && c.id != OTHER => default_dir.join(&c.name),
-            None => default_dir.to_path_buf(),
+            Some(dir) => absolute_base(dir),
+            None if use_category_folders && c.id != OTHER => {
+                absolute_base(default_dir).join(&c.name)
+            }
+            None => absolute_base(default_dir),
         },
-        None => default_dir.to_path_buf(),
+        None => absolute_base(default_dir),
     }
 }
 
@@ -143,9 +163,23 @@ mod tests {
     #[test]
     fn classification() {
         let mut cats = builtin_categories();
+        assert_eq!(classify(&cats, "app.apk"), "apk");
+        assert_eq!(classify(&cats, "bundle.XAPK"), "apk");
+        assert_eq!(classify(&cats, "split.apks"), "apk");
         assert_eq!(classify(&cats, "movie.MKV"), "video");
-        assert_eq!(classify(&cats, "setup.exe"), "programs");
+        assert_eq!(classify(&cats, "clip.mp4"), "video");
+        assert_eq!(classify(&cats, "clip.webm"), "video");
+        assert_eq!(classify(&cats, "clip.mov"), "video");
+        assert_eq!(classify(&cats, "track.mp3"), "music");
+        assert_eq!(classify(&cats, "lossless.flac"), "music");
+        assert_eq!(classify(&cats, "photo.jpg"), "images");
+        assert_eq!(classify(&cats, "anim.webp"), "images");
+        assert_eq!(classify(&cats, "pic.avif"), "images");
+        assert_eq!(classify(&cats, "archive.zip"), "compressed");
         assert_eq!(classify(&cats, "archive.tar.gz"), "compressed");
+        assert_eq!(classify(&cats, "setup.exe"), "programs");
+        assert_eq!(classify(&cats, "paper.pdf"), "documents");
+        assert_eq!(classify(&cats, "book.epub"), "documents");
         assert_eq!(classify(&cats, "README"), "other");
         assert_eq!(classify(&cats, "weird.xyz"), "other");
         cats.push(Category {
@@ -160,12 +194,19 @@ mod tests {
     #[test]
     fn save_dirs() {
         let cats = builtin_categories();
-        let root = Path::new("/dl");
-        assert_eq!(
-            save_dir_for(cats.first(), root, true),
-            Path::new("/dl/Video")
-        );
-        assert_eq!(save_dir_for(cats.last(), root, true), Path::new("/dl"));
-        assert_eq!(save_dir_for(cats.first(), root, false), Path::new("/dl"));
+        let root = Path::new("/dl/Rism");
+        assert_eq!(save_dir_for(Some(&cats[0]), root, true), Path::new("/dl/Rism/APK"));
+        assert_eq!(save_dir_for(Some(&cats[1]), root, true), Path::new("/dl/Rism/Video"));
+        assert_eq!(save_dir_for(cats.last(), root, true), Path::new("/dl/Rism"));
+        assert_eq!(save_dir_for(Some(&cats[1]), root, false), Path::new("/dl/Rism"));
+    }
+
+    #[test]
+    fn relative_default_dir_resolves_to_absolute_base() {
+        let cats = builtin_categories();
+        let programs = cats.iter().find(|c| c.id == "programs").unwrap();
+        let resolved = save_dir_for(Some(programs), Path::new("."), true);
+        assert!(resolved.is_absolute(), "expected absolute path, got {}", resolved.display());
+        assert_eq!(resolved.file_name().and_then(|n| n.to_str()), Some("Programs"));
     }
 }

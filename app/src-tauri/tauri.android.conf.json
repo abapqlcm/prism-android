@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Prism",
+  "productName": "Rism",
   "mainBinaryName": "prism",
   "version": "1.3.4",
   "identifier": "dev.prism.manager",

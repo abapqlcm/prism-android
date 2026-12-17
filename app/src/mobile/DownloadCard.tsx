@@ -17,6 +17,7 @@ import {
 import { isActive } from "../lib/store";
 import type { Category, DownloadItem, Progress } from "../lib/types";
 import { MobileFileTile, MobileProgressBar } from "./MobilePrimitives";
+import { friendlyDownloadError } from "./storageErrors";
 import { SwipeableCard, swipeLabels } from "./SwipeableCard";
 
 export interface DownloadCardActions {
@@ -156,7 +157,7 @@ export const DownloadCard = memo(function DownloadCard({
       ) : null}
 
       {item.status === "failed" && item.error ? (
-        <div className="m-card__err">{item.error}</div>
+        <div className="m-card__err">{friendlyDownloadError(item.error)}</div>
       ) : null}
     </div>
   );

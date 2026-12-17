@@ -30,6 +30,6 @@ function MobileRoot() {
   return <MobileApp />;
 }
 
-void attempt(useApp.getState().init(), t("Prism could not start"));
+void attempt(useApp.getState().init(), t("Rism could not start"));
 
 createRoot(document.getElementById("root")!).render(<MobileRoot />);

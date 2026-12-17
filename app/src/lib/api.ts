@@ -344,6 +344,7 @@ export const api = {
   takePendingShare: () => invoke<string | null>("take_pending_share"),
 };
 
+
 export interface ToolInfo {
   tool?: string;
   path?: string | null;

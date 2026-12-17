@@ -158,7 +158,7 @@ export function MobileApp() {
     tab === "downloads"
       ? filterTrash
         ? t("Trash")
-        : filterLabel || t("Downloads")
+        : filterLabel || t("Rism")
       : tab === "queues"
         ? t("Queues")
         : tab === "categories"

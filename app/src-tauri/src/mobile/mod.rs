@@ -153,14 +153,27 @@ pub fn run_shell() {
         }
     };
 
-    // Prism's per-user data lives in the app's private dir on Android; the env var also
-    // routes every `paths::data_dir()` use inside prism-core to the same place.
+    // Prism's per-user data lives in the app's private dir on Android; guarantee an absolute
+    // path and configure the writable Android download directory before Core starts so
+    // category subfolders (Programs, Video, …) are never created relative to '/'.
     let data_dir = app
         .path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::path::PathBuf::from("data"));
+        .ok()
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(commands::android_files_dir);
     init_logging(&data_dir);
-    tracing::info!("Prism {} starting (Android shell)", prism_core::APP_VERSION);
+
+    let download_dir = commands::ensure_writable_download_dir(&app);
+    // SAFETY: called once during single-threaded mobile shell startup before Core/spawn.
+    unsafe {
+        std::env::set_var(prism_core::paths::DOWNLOAD_DIR_ENV, &download_dir);
+    }
+    tracing::info!(
+        "Rism {} starting (Android shell); default download dir = {}",
+        prism_core::APP_VERSION,
+        download_dir.display()
+    );
 
     // The browser IPC server and the clipboard monitor are desktop features (A10, A5).
     let core = match tauri::async_runtime::block_on(Core::start(CoreOptions {
@@ -184,7 +197,7 @@ pub fn run_shell() {
         "main",
         tauri::WebviewUrl::App("index.html".into()),
     )
-    .title("Prism")
+    .title("Rism")
     .build()
     {
         tracing::error!("could not create the main window: {e}");

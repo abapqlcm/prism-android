@@ -8,6 +8,9 @@ use std::path::PathBuf;
 /// Environment variable that overrides the data directory (tests, portable mode).
 pub const DATA_DIR_ENV: &str = "PRISM_DATA_DIR";
 
+/// Environment variable that overrides the default download directory (Android shell, tests).
+pub const DOWNLOAD_DIR_ENV: &str = "PRISM_DOWNLOAD_DIR";
+
 /// Per-user application data directory.
 ///
 /// * Windows: `%APPDATA%\Prism`
@@ -55,10 +58,25 @@ pub fn tools_dir() -> PathBuf {
 
 /// Default folder for finished downloads (`~/Downloads/Prism` style is avoided:
 /// IDM users expect category sub-folders directly under Downloads).
+/// Never returns a relative path like `.`, which would fail on Android's read-only root (`/`).
 pub fn default_download_dir() -> PathBuf {
-    dirs::download_dir()
-        .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
-        .unwrap_or_else(|| PathBuf::from("."))
+    if let Some(env_dir) = std::env::var_os(DOWNLOAD_DIR_ENV) {
+        let p = PathBuf::from(env_dir);
+        if p.is_absolute() {
+            return p;
+        }
+    }
+    if let Some(dir) = dirs::download_dir().filter(|p| p.is_absolute()) {
+        return dir;
+    }
+    if let Some(dir) = dirs::home_dir().map(|h| h.join("Downloads")).filter(|p| p.is_absolute()) {
+        return dir;
+    }
+    let data_downloads = data_dir().join("Downloads");
+    if data_downloads.is_absolute() {
+        return data_downloads;
+    }
+    std::env::temp_dir().join("Rism")
 }
 
 pub fn ensure_dirs() -> std::io::Result<()> {

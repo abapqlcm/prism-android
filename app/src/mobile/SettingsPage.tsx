@@ -10,7 +10,6 @@ import { patchSettings } from "../lib/actions";
 import { api } from "../lib/api";
 import { useApp } from "../lib/store";
 import { toast } from "../lib/ui";
-import { pickFolder } from "../lib/win";
 import {
   MobileEmptyState,
   MobileSwitch,
@@ -134,11 +133,6 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
             icon="folder"
             title={t("Download folder")}
             description={d.defaultDir || "—"}
-            onClick={() => {
-              void pickFolder(d.defaultDir).then((dir) => {
-                if (dir) void patchSettings({ downloads: { defaultDir: dir } });
-              });
-            }}
           />
           <SettingRow
             icon="bolt"
@@ -245,7 +239,7 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           <SettingRow
             icon="bell"
             title={t("System notifications")}
-            description={t("When downloads finish or fail while Prism is in the background")}
+            description={t("When downloads finish or fail while Rism is in the background")}
             right={
               <MobileSwitch
                 checked={g.notifications}
@@ -291,7 +285,7 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           <SettingRow
             icon="globe"
             title={t("Language")}
-            description={t("Prism follows your system's language unless you pick one here")}
+            description={t("Rism follows your system's language unless you pick one here")}
             right={
               <select
                 className="m-select"
@@ -352,7 +346,7 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           />
           <SettingRow
             icon="info"
-            title={t("About Prism")}
+            title={t("About Rism")}
             value={t("Version {version}", { version: version || "1.3.4" })}
           />
         </SectionCard>

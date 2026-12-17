@@ -378,6 +378,35 @@ Replaced the cramped desktop React shell on Android with a dedicated, touch-firs
     | **Total APK** | **24.16 MB** | Signed release APK (`11.08 MB` compressed GitHub artifact) |
   - **Signing note for on-device upgrades**: CI uses `secrets.ANDROID_KEYSTORE_BASE64` if configured, otherwise generates an ephemeral CI keystore per run. To upgrade in place without uninstalling first, uninstall the earlier debug APK once (different signing key), and optionally set the 4 `ANDROID_KEYSTORE_*` repository secrets for a persistent release key.
 
+### Step 7 — Rename to Rism, Absolute Writable `Rism/` Download Folder, 8-Category Auto-Sorting & Auto GitHub Release (in progress)
+
+Fixed the Android download path failure (`create ./Programs: Read-only file system (os error 30)`), rebranded user-facing surfaces from **Prism** to **Rism**, aligned the 8 auto-categorization buckets (including dedicated `APK`), and enabled automatic GitHub Releases on CI.
+
+#### What changed
+
+1. **User-facing rename (`Prism` → `Rism`)**:
+   - Android launcher & activity title: `app/src-tauri/gen/android/app/src/main/res/values/strings.xml` (`app_name` / `main_activity_title` = `Rism`).
+   - Tauri Android config (`tauri.android.conf.json` `productName`), `app/index.html` title, mobile UI header/skeleton/About/Share text, 17 locale catalogs (`fa.json` translated), and `README.md` (MIT upstream attribution preserved).
+   - Internal package id (`dev.prism.manager`) and Rust crate names kept unchanged to avoid breaking Gradle/JNI/Tauri builds.
+
+2. **Absolute writable `Rism/` download folder (fixes `os error 30`)**:
+   - **Root cause**: `crates/prism-core/src/paths.rs::default_download_dir()` fell back to `PathBuf::from(".")` when `dirs::download_dir()` / `home_dir()` returned `None` on Android, causing `create_dir_all("./Programs")` against Android's read-only `/`.
+   - `crates/prism-core/src/paths.rs`: Added `PRISM_DOWNLOAD_DIR` override and guaranteed absolute fallbacks (never `.`).
+   - `crates/prism-core/src/categories.rs`: `save_dir_for` resolves any relative base path against `default_download_dir()` so category subfolders are never created relative to CWD.
+   - `MainActivity.kt`: `resolveDefaultDownloadDir()` probes writability (temp file create/delete) and returns public `Download/Rism` if already accessible, else app-specific external files `Android/data/dev.prism.manager/files/Download/Rism` (zero permissions needed, created on demand), else internal `files/Download/Rism`.
+   - `app/src-tauri/src/mobile/{mod.rs,commands.rs}`: Initializes `PRISM_DOWNLOAD_DIR` before `Core::start`, auto-creates `Rism/`, and auto-repairs stale relative paths in `bootstrap` / `add_url` / `confirm_capture`.
+   - `app/src/mobile/storageErrors.ts`: Maps raw OS errors (`os error 30` / `Read-only` / `Permission denied`) to clear user-friendly messages in `DownloadCard` and `ItemDetailsSheet`.
+   - Kept the existing mobile Settings UI unchanged (no SAF folder picker in this phase).
+
+3. **8-category auto-categorization inside `Rism/`**:
+   - `crates/prism-core/src/categories.rs` + `app/src/lib/present.ts`: Added dedicated `APK` (`apk`, `xapk`, `apks`) category alongside `Video`, `Music`, `Images`, `Compressed`, `Documents`, `Programs` (`exe`, `msi`, `deb`, `appimage`, `bin`, …), and `Other`.
+   - `crates/prism-core/src/manager/mod.rs`: Ensures built-in `APK` category exists even when upgrading an older `prism.db`.
+   - Mobile `CategoriesPage.tsx` shows all 8 categories with live file counts and drills down into each category's downloads on tap.
+
+4. **Real download verification & automatic GitHub Releases**:
+   - Added end-to-end Rust download test `rism_download_dir_sorts_apk_and_programs_and_completes` in `crates/prism-core/src/manager/capture.rs` (verifying real HTTP downloads of `.apk` and `.exe` report progress, complete, and land inside `Rism/APK/` and `Rism/Programs/` even when `defaultDir` is `.`).
+   - Updated `.github/workflows/android-ci.yml`: runs `npm test` + the real Rust download/category tests on every push, enforces `< 50 MB` APK size check, and automatically publishes a GitHub Release (`v1.3.4-android.<run_number>`) with `Rism-<tag>-arm64-release.apk` attached and commit/size release notes.
+
 ---
 
 ## Current status (updated after each step)

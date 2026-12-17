@@ -22,7 +22,7 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- Receive shared links from browsers and other Android apps (replaces desktop extension) -->
+            <!-- Receive shared links from browsers and other Android apps -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

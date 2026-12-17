@@ -3455,4 +3455,130 @@ mod file_name_tests {
         assert!(!core.session_allowed(&at("https://cdn.example.com/f")));
         core.shutdown().await;
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rism_download_dir_sorts_apk_and_programs_and_completes() {
+        static ENV_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        let _guard = ENV_LOCK.get_or_init(|| std::sync::Mutex::new(())).lock().unwrap();
+
+        struct RestoreEnv(Option<std::ffi::OsString>);
+        impl Drop for RestoreEnv {
+            fn drop(&mut self) {
+                match &self.0 {
+                    Some(v) => unsafe { std::env::set_var(crate::paths::DOWNLOAD_DIR_ENV, v) },
+                    None => unsafe { std::env::remove_var(crate::paths::DOWNLOAD_DIR_ENV) },
+                }
+            }
+        }
+        let _restore = RestoreEnv(std::env::var_os(crate::paths::DOWNLOAD_DIR_ENV));
+
+        let server = prism_testserver::TestServer::start(Default::default())
+            .await
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let rism_dir = tmp.path().join("Rism");
+        std::fs::create_dir_all(&rism_dir).unwrap();
+        unsafe { std::env::set_var(crate::paths::DOWNLOAD_DIR_ENV, &rism_dir) };
+
+        let core = Core::start(CoreOptions {
+            data_dir: tmp.path().join("data"),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        // Simulate an Android device where defaultDir was relative "." — save_dir_for must still
+        // resolve every category subfolder under the absolute Rism directory.
+        core.update_settings(&json!({
+            "downloads": {
+                "defaultDir": ".",
+                "useCategoryFolders": true,
+                "autoStart": true
+            },
+            "general": { "showCaptureDialog": false },
+            "antivirus": { "enabled": false }
+        }))
+        .unwrap();
+
+        let mut rx = core.subscribe();
+        let cases = [
+            ("sample.apk", "apk", "APK", 131_072u64),
+            ("setup.exe", "programs", "Programs", 65_536u64),
+        ];
+
+        for (name, expected_cat, expected_subdir, size) in cases {
+            let url = server.url(&format!("/file/{name}?size={size}&throttle=256K"));
+            let info = core.capture(
+                NewItem {
+                    url,
+                    ..Default::default()
+                },
+                CaptureSource::Manual,
+            );
+            assert_eq!(info.category, expected_cat, "wrong category for {name}");
+            assert_eq!(
+                info.save_dir,
+                rism_dir.join(expected_subdir),
+                "save_dir must land inside Rism/{expected_subdir}"
+            );
+
+            let item = core
+                .confirm_capture(CaptureDecision {
+                    id: info.id.clone(),
+                    file_name: None,
+                    save_dir: None,
+                    category: None,
+                    description: None,
+                    mode: StartMode::Now,
+                    username: None,
+                    password: None,
+                    remember_dir: false,
+                    conflict: None,
+                })
+                .unwrap();
+
+            let mut saw_progress = false;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+            loop {
+                let current = core.item(&item.id).unwrap();
+                if current.status == Status::Completed {
+                    break;
+                }
+                assert!(
+                    current.status != Status::Failed,
+                    "download {name} failed: {:?}",
+                    current.error
+                );
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "download {name} timed out in status {:?}",
+                    current.status
+                );
+                if let Ok(Ok(ev)) =
+                    tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+                {
+                    if let CoreEvent::Progress(list) = ev {
+                        if list.iter().any(|p| p.id == item.id && p.downloaded > 0) {
+                            saw_progress = true;
+                        }
+                    }
+                }
+            }
+            assert!(saw_progress, "expected live progress updates for {name}");
+
+            let final_path = rism_dir.join(expected_subdir).join(name);
+            assert!(
+                final_path.is_file(),
+                "completed download must exist at {}",
+                final_path.display()
+            );
+            assert_eq!(
+                std::fs::metadata(&final_path).unwrap().len(),
+                size,
+                "downloaded file size mismatch for {name}"
+            );
+        }
+
+        core.shutdown().await;
+    }
 }

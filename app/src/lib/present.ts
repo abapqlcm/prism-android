@@ -105,7 +105,8 @@ add("jpg jpeg png gif webp avif bmp svg tif tiff heic raw", "file-image", "--typ
 add("zip rar 7z tar gz xz zst bz2 tgz cab", "file-archive", "--type-archive");
 add("pdf", "file-pdf", "--type-document");
 add("doc docx txt md rtf odt xls xlsx csv ppt pptx epub", "file-document", "--type-document");
-add("exe msi msix appx dmg pkg deb rpm appimage apk", "file-exe", "--type-program");
+add("apk xapk apks", "programs", "--type-program");
+add("exe msi msix appx dmg pkg deb rpm appimage bin", "file-exe", "--type-program");
 add("iso img vhd vhdx", "disk-image", "--type-program");
 add("ttf otf woff woff2", "file-font", "--type-other");
 add("js ts py rs go c cpp java json xml html css sh", "file-code", "--type-other");
@@ -122,6 +123,7 @@ export function fileVisual(item: Pick<DownloadItem, "fileName" | "kind" | "categ
 }
 
 const CATEGORY_ICONS: Record<string, IconName> = {
+  apk: "programs",
   video: "video",
   music: "music",
   documents: "documents",
@@ -134,6 +136,7 @@ const CATEGORY_ICONS: Record<string, IconName> = {
 // Built-in categories and queues come from the core with English names: show them translated
 // while they keep that name (a renamed one shows as typed). Folders on disk keep the real name.
 const BUILTIN_NAMES = new Set([
+  tk("APK"),
   tk("Video"),
   tk("Music"),
   tk("Documents"),

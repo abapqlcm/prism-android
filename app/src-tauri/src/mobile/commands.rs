@@ -14,7 +14,7 @@ use prism_core::model::{self, *};
 use prism_core::settings::Settings;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 pub(crate) type CmdResult<T> = Result<T, String>;
@@ -25,8 +25,102 @@ fn err(e: impl std::fmt::Display) -> String {
 
 // ----- startup -------------------------------------------------------------------------------
 
+/// Fallback private files dir when Tauri's path resolver yields a non-absolute path.
+pub(crate) fn android_files_dir() -> PathBuf {
+    let fallback = prism_core::paths::default_download_dir();
+    if fallback.is_absolute() {
+        return fallback;
+    }
+    std::env::temp_dir().join("RismData")
+}
+
+/// Validates that `dir` is an absolute writable directory, returning a user-facing message on failure.
+fn validate_writable_dir(dir: &std::path::Path) -> Result<PathBuf, String> {
+    if dir.as_os_str().is_empty() || !dir.is_absolute() {
+        return Err("Download folder must be an absolute path. Choose a folder in Settings.".into());
+    }
+    #[cfg(target_os = "android")]
+    {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(30) {
+                "Storage permission is required to write to this folder.".to_string()
+            } else {
+                format!("Could not write to this download folder ({e}).")
+            }
+        })?;
+        Ok(dir.to_path_buf())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(30) {
+                "Storage permission is required to write to this folder. Choose another folder in Settings.".to_string()
+            } else {
+                format!("Could not write to this download folder ({e}). Choose another folder in Settings.")
+            }
+        })?;
+        Ok(dir.to_path_buf())
+    }
+}
+
+/// Resolves a guaranteed-writable absolute default download directory on Android and creates it.
+pub(crate) fn ensure_writable_download_dir(app: &AppHandle) -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        let resolved = android_jni::resolve_default_download_dir();
+        let p = PathBuf::from(&resolved);
+        if p.is_absolute() {
+            let _ = std::fs::create_dir_all(&p);
+            return p;
+        }
+    }
+    let fallback = app
+        .path()
+        .download_dir()
+        .ok()
+        .filter(|p| p.is_absolute())
+        .or_else(|| app.path().app_data_dir().ok().map(|d| d.join("Downloads")))
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| std::env::temp_dir().join("Rism"));
+    let _ = std::fs::create_dir_all(&fallback);
+    fallback
+}
+
+/// Auto-repairs a stale relative or unwritable `default_dir` (e.g. `.` persisted by an older
+/// build) before capturing or starting downloads so category subfolders are always absolute.
+fn ensure_core_download_dir(core: &Core) {
+    let current = core.settings().downloads.default_dir;
+    let needs_fix = !current.is_absolute()
+        || std::fs::create_dir_all(&current).is_err();
+    if needs_fix {
+        let fallback = android_default_dir();
+        if fallback.is_absolute() {
+            let _ = std::fs::create_dir_all(&fallback);
+            if fallback != current {
+                let _ = core.update_settings(&serde_json::json!({
+                    "downloads": { "defaultDir": fallback.to_string_lossy() }
+                }));
+            }
+        }
+    }
+}
+
+fn android_default_dir() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        let p = PathBuf::from(android_jni::resolve_default_download_dir());
+        if p.is_absolute() {
+            return p;
+        }
+    }
+    prism_core::paths::default_download_dir()
+}
+
 #[tauri::command]
-pub async fn bootstrap(core: State<'_, Core>) -> CmdResult<Bootstrap> {
+pub async fn bootstrap(app: AppHandle, core: State<'_, Core>) -> CmdResult<Bootstrap> {
+    ensure_core_download_dir(&core);
+    let _ = &app;
     Ok(core.bootstrap())
 }
 
@@ -36,6 +130,19 @@ pub async fn update_settings(
     core: State<'_, Core>,
     patch: serde_json::Value,
 ) -> CmdResult<Settings> {
+    if let Some(dir_str) = patch
+        .get("downloads")
+        .and_then(|d| d.get("defaultDir"))
+        .and_then(|v| v.as_str())
+    {
+        let validated = validate_writable_dir(std::path::Path::new(dir_str))?;
+        unsafe {
+            std::env::set_var(
+                prism_core::paths::DOWNLOAD_DIR_ENV,
+                validated.to_string_lossy().as_ref(),
+            );
+        }
+    }
     let settings = core.update_settings(&patch).map_err(err)?;
     apply_appearance(&app, &settings);
     Ok(settings)
@@ -67,6 +174,7 @@ pub struct AddUrlArgs {
 
 #[tauri::command]
 pub async fn add_url(core: State<'_, Core>, args: AddUrlArgs) -> CmdResult<CaptureInfo> {
+    ensure_core_download_dir(&core);
     let url = args.url.trim().to_string();
     if url.is_empty() {
         return Err("Enter an address".into());
@@ -95,6 +203,7 @@ pub async fn confirm_capture(
     core: State<'_, Core>,
     decision: CaptureDecision,
 ) -> CmdResult<DownloadItem> {
+    ensure_core_download_dir(&core);
     core.confirm_capture(decision).map_err(err)
 }
 
@@ -941,12 +1050,12 @@ pub async fn take_pending_share() -> CmdResult<Option<String>> {
     }
 }
 
+
 #[cfg(target_os = "android")]
 mod android_jni {
     use jni::objects::{JObject, JString, JValue};
 
     fn with_env<T>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &JObject<'_>) -> Option<T>) -> Option<T> {
-        // ndk-context is initialized by tao in Activity.onCreate before the webview loads.
         let ctx = std::panic::catch_unwind(ndk_context::android_context).ok()?;
         let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
         let mut env = vm.attach_current_thread_permanently().ok()?;
@@ -960,8 +1069,11 @@ mod android_jni {
         }
     }
 
-    /// Look up an app class (such as MainActivity) via the app ClassLoader — safe from any thread.
-    fn load_app_class<'local>(env: &mut jni::JNIEnv<'local>, ctx: &JObject<'_>, dot_name: &str) -> Option<jni::objects::JClass<'local>> {
+    fn load_app_class<'local>(
+        env: &mut jni::JNIEnv<'local>,
+        ctx: &JObject<'_>,
+        dot_name: &str,
+    ) -> Option<jni::objects::JClass<'local>> {
         let loader = match env.call_method(ctx, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]) {
             Ok(v) => match v.l() {
                 Ok(o) if !o.is_null() => o,
@@ -1001,6 +1113,48 @@ mod android_jni {
             }
         };
         Some(jni::objects::JClass::from(cls_obj))
+    }
+
+    fn call_static_string(
+        env: &mut jni::JNIEnv<'_>,
+        ctx: &JObject<'_>,
+        method: &str,
+    ) -> Option<String> {
+        let cls = load_app_class(env, ctx, "dev.prism.manager.MainActivity").or_else(|| {
+            clear_exc(env);
+            None
+        })?;
+        let val = match env.call_static_method(cls, method, "()Ljava/lang/String;", &[]) {
+            Ok(v) => v,
+            Err(_) => {
+                clear_exc(env);
+                return None;
+            }
+        };
+        let obj = match val.l() {
+            Ok(o) if !o.is_null() => o,
+            _ => {
+                clear_exc(env);
+                return None;
+            }
+        };
+        let jstr = JString::from(obj);
+        match env.get_string(&jstr) {
+            Ok(v) => Some(v.to_string_lossy().to_string()),
+            Err(_) => {
+                clear_exc(env);
+                None
+            }
+        }
+    }
+
+    pub fn resolve_default_download_dir() -> String {
+        with_env(|env, ctx| call_static_string(env, ctx, "resolveDefaultDownloadDir"))
+            .unwrap_or_else(|| {
+                prism_core::paths::default_download_dir()
+                    .to_string_lossy()
+                    .to_string()
+            })
     }
 
     pub fn available_space_android(path: &std::path::Path) -> Option<u64> {
@@ -1045,42 +1199,6 @@ mod android_jni {
     }
 
     pub fn take_pending_share() -> Option<String> {
-        with_env(|env, ctx| {
-            let cls = load_app_class(env, ctx, "dev.prism.manager.MainActivity").or_else(|| {
-                clear_exc(env);
-                None
-            })?;
-            let val = match env.call_static_method(cls, "takePendingShare", "()Ljava/lang/String;", &[]) {
-                Ok(v) => v,
-                Err(_) => {
-                    clear_exc(env);
-                    return None;
-                }
-            };
-            let obj = match val.l() {
-                Ok(o) => o,
-                Err(_) => {
-                    clear_exc(env);
-                    return None;
-                }
-            };
-            if obj.is_null() {
-                return None;
-            }
-            let jstr = JString::from(obj);
-            let s = match env.get_string(&jstr) {
-                Ok(v) => v.to_string_lossy().to_string(),
-                Err(_) => {
-                    clear_exc(env);
-                    return None;
-                }
-            };
-            let trimmed = s.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
-            }
-        })
+        with_env(|env, ctx| call_static_string(env, ctx, "takePendingShare"))
     }
 }
