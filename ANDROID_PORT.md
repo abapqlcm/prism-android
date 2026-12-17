@@ -378,7 +378,7 @@ Replaced the cramped desktop React shell on Android with a dedicated, touch-firs
     | **Total APK** | **24.16 MB** | Signed release APK (`11.08 MB` compressed GitHub artifact) |
   - **Signing note for on-device upgrades**: CI uses `secrets.ANDROID_KEYSTORE_BASE64` if configured, otherwise generates an ephemeral CI keystore per run. To upgrade in place without uninstalling first, uninstall the earlier debug APK once (different signing key), and optionally set the 4 `ANDROID_KEYSTORE_*` repository secrets for a persistent release key.
 
-### Step 7 — Rename to Rism, Absolute Writable `Rism/` Download Folder, 8-Category Auto-Sorting & Auto GitHub Release (in progress)
+### Step 7 — Rename to Rism, Absolute Writable `Rism/` Download Folder, 8-Category Auto-Sorting & Auto GitHub Release (done — CI GREEN)
 
 Fixed the Android download path failure (`create ./Programs: Read-only file system (os error 30)`), rebranded user-facing surfaces from **Prism** to **Rism**, aligned the 8 auto-categorization buckets (including dedicated `APK`), and enabled automatic GitHub Releases on CI.
 
@@ -407,6 +407,14 @@ Fixed the Android download path failure (`create ./Programs: Read-only file syst
    - Added end-to-end Rust download test `rism_download_dir_sorts_apk_and_programs_and_completes` in `crates/prism-core/src/manager/capture.rs` (verifying real HTTP downloads of `.apk` and `.exe` report progress, complete, and land inside `Rism/APK/` and `Rism/Programs/` even when `defaultDir` is `.`).
    - Updated `.github/workflows/android-ci.yml`: runs `npm test` + the real Rust download/category tests on every push, enforces `< 50 MB` APK size check, and automatically publishes a GitHub Release (`v1.3.4-android.<run_number>`) with `Rism-<tag>-arm64-release.apk` attached and commit/size release notes.
 
+#### Verification & Auto-Release (verified on CI)
+
+* **CI: GREEN** — run [`49977421101`](https://github.com/abapqlcm/prism-android/actions/runs/49977421101) (#42, commit `3b37504`):
+  - `npm run typecheck` + `npm test` (**20/20 test files, 143/143 tests passing**, incl. `storageErrors.test.ts` and all 17 i18n catalogs): **PASS**.
+  - `cargo test -p prism-core --lib categories::tests::` & `rism_download_dir_sorts_apk_and_programs_and_completes`: **PASS** — verified real HTTP downloads of `sample.apk` (131 KB) and `setup.exe` (64 KB) reporting progress, completing, and landing in `Rism/APK/sample.apk` and `Rism/Programs/setup.exe` even when `defaultDir` started as relative `.`.
+  - **Release APK size**: **24.17 MB** (`25,342,063` bytes — well under the 50 MB target; `libprism_app.so`: 22.00 MB, `classes*.dex`: 2.12 MB, `resources.arsc`: 0.75 MB, `res/`: 0.56 MB, `assets/`: 0.01 MB; compressed artifact zip: **11.08 MB**).
+  - **Auto-published GitHub Release**: [`v1.3.4-android.42`](https://github.com/abapqlcm/prism-android/releases/tag/v1.3.4-android.42) with signed `Rism-v1.3.4-android.42-arm64-release.apk` (**24.17 MB**) attached automatically.
+
 ---
 
 ## Current status (updated after each step)
@@ -426,6 +434,7 @@ Fixed the Android download path failure (`create ./Programs: Read-only file syst
 | Mobile shell (Core + commands + events) | ✅ Step 5 — black screen diagnosed (no `bootstrap` handler); real shell added under `app/src-tauri/src/mobile/`; pending on-device verification |
 | CI after Step 5 | ✅ run 49948494780 (commit `a04baca`) green — APK now contains the real React UI + Core-backed shell |
 | Native Android UI + Share Intent + Release CI | ✅ Step 6 — run `49967753171` (commit `deb425c`) **GREEN**; signed Release APK **24.16 MB** (`11.08 MB` zip artifact `prism-android-release-aarch64`) |
+| Rism rebrand + writable `Rism/` dir + 8 auto-categories + Auto GitHub Release | ✅ Step 7 — run `49977421101` (#42, commit `3b37504`) **GREEN**; real download test passed (`Rism/APK/` & `Rism/Programs/`); Release **24.17 MB** auto-published at `v1.3.4-android.42` |
 
 ## Next step (for the next session)
 

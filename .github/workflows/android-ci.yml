@@ -169,25 +169,41 @@ jobs:
           APK_PATH: ${{ steps.apk.outputs.apk }}
           APK_MB: ${{ steps.apk.outputs.apk_mb }}
           APK_BYTES: ${{ steps.apk.outputs.apk_bytes }}
+          RELEASE_DIR: ${{ runner.temp }}/release
+          TAG: v1.3.4-android.${{ github.run_number }}
+          COMMIT_SHORT: ${{ github.sha }}
+          RUN_NUM: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          TAG="v1.3.4-android.${{ github.run_number }}"
           RELEASE_DIR="${{ runner.temp }}/release"
           mkdir -p "$RELEASE_DIR"
           RELEASE_APK="$RELEASE_DIR/Rism-${TAG}-arm64-release.apk"
           cp "$APK_PATH" "$RELEASE_APK"
-          COMMIT_SHORT=$(git rev-parse --short HEAD)
           COMMIT_MSG=$(git log -1 --pretty=%s)
-          {
-            printf "## Rism for Android (%s)\n\n" "$TAG"
-            printf "Automated signed release APK built from `%s` on `android-port`.\n\n" "$COMMIT_SHORT"
-            printf -- "- **Commit**: %s (`%s`)\n" "$COMMIT_MSG" "$COMMIT_SHORT"
-            printf -- "- **ABI**: `arm64-v8a` (stripped Thin LTO + R8 minified)\n"
-            printf -- "- **APK size**: **%s MB** (`%s` bytes — under 50 MB target)\n" "$APK_MB" "$APK_BYTES"
-            printf -- "- **Download folder**: auto-creates writable `Rism/` with auto-categorization (`APK`, `Video`, `Music`, `Images`, `Compressed`, `Documents`, `Programs`, `Other`)\n"
-            printf -- "- **Workflow run**: [#%s](%s/%s/actions/runs/%s)\n" "${{ github.run_number }}" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}"
-          } > "$RELEASE_DIR/notes.md"
+          SHORT_SHA="${COMMIT_SHORT:0:7}"
+          python3 - << 'PY'
+          import os, pathlib
+          tag = os.environ["TAG"]
+          short = os.environ["SHORT_SHA"]
+          msg = os.environ["COMMIT_MSG"]
+          apk_mb = os.environ["APK_MB"]
+          apk_bytes = os.environ["APK_BYTES"]
+          run_num = os.environ["RUN_NUM"]
+          run_url = os.environ["RUN_URL"]
+          notes = (
+              f"## Rism for Android ({tag})\n\n"
+              f"Automated signed release APK built from `{short}` on `android-port`.\n\n"
+              f"- **Commit**: {msg} (`{short}`)\n"
+              f"- **ABI**: `arm64-v8a` (stripped Thin LTO + R8 minified)\n"
+              f"- **APK size**: **{apk_mb} MB** (`{apk_bytes}` bytes — under 50 MB target)\n"
+              f"- **Download folder**: auto-creates writable `Rism/` with auto-categorization (`APK`, `Video`, `Music`, `Images`, `Compressed`, `Documents`, `Programs`, `Other`)\n"
+              f"- **Workflow run**: [#{run_num}]({run_url})\n"
+          )
+          pathlib.Path(os.environ["RELEASE_DIR"], "notes.md").write_text(notes, encoding="utf-8")
+          PY
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" "$RELEASE_APK" --clobber --repo "${{ github.repository }}"
+            gh release edit "$TAG" --notes-file "$RELEASE_DIR/notes.md" --repo "${{ github.repository }}"
           else
             gh release create "$TAG" "$RELEASE_APK" \
               --repo "${{ github.repository }}" \
