@@ -367,10 +367,15 @@ class MainActivity : TauriActivity() {
         "ok"
       } catch (_: Throwable) {
         try {
-          val viewDownloads = Intent(Intent.ACTION_VIEW_DOWNLOADS).apply {
+          val openDownloads = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(
+              Uri.parse("content://com.android.externalstorage.documents/root/primary"),
+              "vnd.android.document/directory"
+            )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           }
-          act.startActivity(viewDownloads)
+          act.startActivity(openDownloads)
           "ok"
         } catch (_: Throwable) {
           "no_app"
