@@ -930,7 +930,6 @@
     "one": "{count}টি চলছে",
     "other": "{count}টি চলছে"
   },
-  "Nothing downloading — open Rism": "কিছু ডাউনলোড হচ্ছে না — Rism খুলুন",
   "{time} left": "বাকি {time}",
   "Couldn’t read the torrent": "টরেন্ট পড়া যায়নি",
   "Reading metadata…": "মেটাডেটা পড়া হচ্ছে…",
@@ -1348,9 +1347,14 @@
   "Stay in the loop": "সব খবর রাখুন",
   "Live progress in your notification shade and know the moment your download finishes.": "নোটিফিকেশন বারে লাইভ অগ্রগতি দেখুন এবং ডাউনলোড শেষ হলেই জানুন।",
   "Save to Download/Rism": "Download/Rism-এ সংরক্ষণ করুন",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "প্রতিটি ফাইল Download/Rism-এ সুন্দরভাবে সাজানো থাকবে যাতে ফাইল ম্যানেজারে দেখা যায়।",
   "One-tap APK install": "এক ট্যাপে APK ইনস্টল",
   "Open downloaded APK files directly in the Android installer with a single tap.": "এক ট্যাপেই ডাউনলোড করা APK ফাইল সরাসরি অ্যান্ড্রয়েড ইনস্টলারে খুলুন।",
   "Download complete: {name}": "ডাউনলোড সম্পন্ন: {name}",
-  "Already in your downloads": "আপনার ডাউনলোডে ইতিমধ্যে আছে"
+  "Already in your downloads": "আপনার ডাউনলোডে ইতিমধ্যে আছে",
+  "No active downloads": "কোনো সক্রিয় ডাউনলোড নেই",
+  "No completed downloads yet": "এখনও কোনো সম্পন্ন ডাউনলোড নেই",
+  "No paused downloads": "কোনো বিরতি দেওয়া ডাউনলোড নেই",
+  "Paused downloads appear here.": "বিরতি দেওয়া ডাউনলোড এখানে দেখা যাবে।",
+  "No failed downloads": "কোনো ব্যর্থ ডাউনলোড নেই",
+  "Failed downloads appear here.": "ব্যর্থ ডাউনলোড এখানে দেখা যাবে।"
 }

@@ -113,7 +113,9 @@ jobs:
         working-directory: .
         run: |
           cargo test --manifest-path Cargo.toml -p prism-engine --lib http::client::tests:: -- --nocapture
+          cargo test --manifest-path Cargo.toml -p prism-engine --test http parallel_32_connections_aggregate_faster_than_single_stream -- --nocapture
           cargo test --manifest-path Cargo.toml -p prism-core --lib categories::tests:: -- --nocapture
+          cargo test --manifest-path Cargo.toml -p prism-core --test manager stress_10x_start_and_complete_including_redownload_over_existing_file -- --nocapture
           cargo test --manifest-path Cargo.toml -p prism-core --lib rism_download_dir_sorts_apk_and_programs_and_completes -- --nocapture
 
       - name: Build release APK (aarch64)

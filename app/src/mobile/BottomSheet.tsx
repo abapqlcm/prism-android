@@ -1,6 +1,8 @@
-// Native-feeling bottom sheet: drag handle to dismiss, scrim tap, Escape key.
+// Native-feeling bottom sheet portaled to document.body: clean transform lifecycle,
+// zero ghosting/remnants on close or app resume, drag handle to dismiss, scrim tap, Escape key.
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Icon } from "../design/icons";
 import { t } from "../lib/i18n";
@@ -23,6 +25,16 @@ export function BottomSheet({
   const dragStartY = useRef<number | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
 
+  // Always scrub any manual drag transform/transition when opening or closing so no ghost offset remains.
+  useEffect(() => {
+    dragStartY.current = null;
+    const el = sheetRef.current;
+    if (el) {
+      el.style.transform = "";
+      el.style.transition = "";
+    }
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -32,7 +44,7 @@ export function BottomSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  return (
+  const sheet = (
     <AnimatePresence>
       {open ? (
         <motion.div
@@ -41,7 +53,7 @@ export function BottomSheet({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -55,7 +67,7 @@ export function BottomSheet({
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
           >
             <div
@@ -67,29 +79,29 @@ export function BottomSheet({
               onPointerMove={(e) => {
                 if (dragStartY.current == null || !sheetRef.current) return;
                 const dy = Math.max(0, e.clientY - dragStartY.current);
-                sheetRef.current.style.transform = `translateY(${dy}px)`;
+                sheetRef.current.style.transform = `translate3d(0, ${dy}px, 0)`;
               }}
               onPointerUp={(e) => {
                 if (dragStartY.current == null) return;
                 const dy = e.clientY - dragStartY.current;
                 dragStartY.current = null;
                 if (sheetRef.current) {
-                  sheetRef.current.style.transition = "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+                  sheetRef.current.style.transition = "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
                   sheetRef.current.style.transform = "";
                   setTimeout(() => {
                     if (sheetRef.current) sheetRef.current.style.transition = "";
-                  }, 250);
+                  }, 210);
                 }
                 if (dy > 84) onClose();
               }}
               onPointerCancel={() => {
                 dragStartY.current = null;
                 if (sheetRef.current) {
-                  sheetRef.current.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+                  sheetRef.current.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
                   sheetRef.current.style.transform = "";
                   setTimeout(() => {
                     if (sheetRef.current) sheetRef.current.style.transition = "";
-                  }, 230);
+                  }, 190);
                 }
               }}
             >
@@ -109,4 +121,7 @@ export function BottomSheet({
       ) : null}
     </AnimatePresence>
   );
+
+  if (typeof document === "undefined") return sheet;
+  return createPortal(sheet, document.body);
 }

@@ -15,9 +15,9 @@ export type MobileSheet =
   | { kind: "queueForm"; queue?: Queue }
   | { kind: "categoryForm"; category?: Category }
   | { kind: "stats" }
-  | { kind: "confirmDelete"; ids: string[]; trash: boolean }
-  | { kind: "speedLimit" }
   | { kind: "folder" }
+  | { kind: "confirmDelete"; ids: string[] }
+  | { kind: "speedLimit" }
   | { kind: "permissionPrompt"; permission: "notifications" | "storage" | "installPackages"; itemId?: string };
 
 interface MobileUiState {
@@ -26,17 +26,18 @@ interface MobileUiState {
   /** Optional drill-down filter when tapping a queue or category card. */
   filterQueueId: string | null;
   filterCategoryId: string | null;
-  filterTrash: boolean;
   filterLabel: string | null;
   filterStatus: DownloadFilter;
+  /** Most recently started/added download id — auto-switches filter to All & highlights card. */
+  lastAddedId: string | null;
   searchOpen: boolean;
   pendingInstallItemId: string | null;
   pendingInstallFileName: string | null;
   sheet: MobileSheet | null;
   setFilterStatus: (f: DownloadFilter) => void;
+  setLastAddedId: (id: string | null) => void;
   openQueueItems: (q: Queue, label: string) => void;
   openCategoryItems: (c: Category, label: string) => void;
-  openTrash: () => void;
   clearDrillDown: () => void;
   setSearchOpen: (open: boolean) => void;
   setPendingInstall: (itemId: string | null, fileName?: string | null) => void;
@@ -49,20 +50,20 @@ export const useMobileUi = create<MobileUiState>((set) => ({
   setTab: (tab) => set({ tab }),
   filterQueueId: null,
   filterCategoryId: null,
-  filterTrash: false,
   filterLabel: null,
   filterStatus: "all",
+  lastAddedId: null,
   searchOpen: false,
   pendingInstallItemId: null,
   pendingInstallFileName: null,
   sheet: null,
   setFilterStatus: (filterStatus) => set({ filterStatus }),
+  setLastAddedId: (lastAddedId) => set({ lastAddedId }),
   openQueueItems: (q, label) =>
     set({
       tab: "downloads",
       filterQueueId: q.id,
       filterCategoryId: null,
-      filterTrash: false,
       filterLabel: label,
       filterStatus: "all",
       searchOpen: false,
@@ -72,18 +73,7 @@ export const useMobileUi = create<MobileUiState>((set) => ({
       tab: "downloads",
       filterQueueId: null,
       filterCategoryId: c.id,
-      filterTrash: false,
       filterLabel: label,
-      filterStatus: "all",
-      searchOpen: false,
-    }),
-  openTrash: () =>
-    set({
-      tab: "downloads",
-      filterQueueId: null,
-      filterCategoryId: null,
-      filterTrash: true,
-      filterLabel: null,
       filterStatus: "all",
       searchOpen: false,
     }),
@@ -91,7 +81,6 @@ export const useMobileUi = create<MobileUiState>((set) => ({
     set({
       filterQueueId: null,
       filterCategoryId: null,
-      filterTrash: false,
       filterLabel: null,
     }),
   setSearchOpen: (searchOpen) => set({ searchOpen }),

@@ -170,6 +170,7 @@ pub fn run_shell() {
         .filter(|p| p.is_absolute())
         .unwrap_or_else(commands::android_files_dir);
     init_logging(&data_dir);
+    install_crash_logger(data_dir.clone());
 
     let download_dir = commands::ensure_writable_download_dir(app.handle());
     // SAFETY: called once during single-threaded mobile shell startup before Core/spawn.
@@ -223,6 +224,9 @@ fn spawn_event_forwarder(app: tauri::AppHandle, core: Core) {
     let mut rx = core.subscribe();
     tauri::async_runtime::spawn(async move {
         #[cfg(target_os = "android")]
+        let fg_service_lock: std::sync::Arc<tokio::sync::Mutex<()>> =
+            std::sync::Arc::new(tokio::sync::Mutex::new(()));
+        #[cfg(target_os = "android")]
         let mut last_notif_update = std::time::Instant::now() - std::time::Duration::from_secs(5);
         #[cfg(target_os = "android")]
         let mut service_running = false;
@@ -258,6 +262,7 @@ fn spawn_event_forwarder(app: tauri::AppHandle, core: Core) {
                                         .and_then(|i| p.size.or(i.size).filter(|&t| t > 0).map(|t| ((p.downloaded.min(t) * 100) / t) as i32))
                                         .unwrap_or(-1);
                                     let force_start = !service_running;
+                                    let _fg_guard = fg_service_lock.lock().await;
                                     let _ = commands::sync_download_service(
                                         commands::ServiceSyncArgs {
                                             active: true,
@@ -317,6 +322,7 @@ fn spawn_event_forwarder(app: tauri::AppHandle, core: Core) {
                             active_count = latest_progress.len();
                             if active_count == 0 && service_running {
                                 service_running = false;
+                                let _fg_guard = fg_service_lock.lock().await;
                                 let _ = commands::sync_download_service(
                                     commands::ServiceSyncArgs {
                                         active: false,
@@ -345,6 +351,7 @@ fn spawn_event_forwarder(app: tauri::AppHandle, core: Core) {
                             active_count = latest_progress.len();
                             if active_count == 0 && service_running {
                                 service_running = false;
+                                let _fg_guard = fg_service_lock.lock().await;
                                 let _ = commands::sync_download_service(
                                     commands::ServiceSyncArgs {
                                         active: false,
@@ -366,6 +373,7 @@ fn spawn_event_forwarder(app: tauri::AppHandle, core: Core) {
                                 active_count = latest_progress.len();
                                 if active_count == 0 && service_running {
                                     service_running = false;
+                                    let _fg_guard = fg_service_lock.lock().await;
                                     let _ = commands::sync_download_service(
                                         commands::ServiceSyncArgs {
                                             active: false,
@@ -389,6 +397,7 @@ fn spawn_event_forwarder(app: tauri::AppHandle, core: Core) {
                             active_count = latest_progress.len();
                             if active_count == 0 && service_running {
                                 service_running = false;
+                                let _fg_guard = fg_service_lock.lock().await;
                                 let _ = commands::sync_download_service(
                                     commands::ServiceSyncArgs {
                                         active: false,
@@ -440,4 +449,26 @@ fn init_logging(data_dir: &std::path::Path) {
         .with_writer(writer)
         .with_ansi(false)
         .try_init();
+}
+
+/// Logs any Rust panic to both logcat and `<data dir>/logs/rism-crash.log` so field crashes
+/// always leave a stack trace instead of dying silently.
+fn install_crash_logger(data_dir: std::path::PathBuf) {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        let msg = format!("RISM_PANIC: {info}\n{bt}");
+        eprintln!("{msg}");
+        let logs_dir = data_dir.join("logs");
+        let _ = std::fs::create_dir_all(&logs_dir);
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(logs_dir.join("rism-crash.log"))
+        {
+            use std::io::Write;
+            let _ = writeln!(f, "{msg}\n");
+        }
+        default_hook(info);
+    }));
 }

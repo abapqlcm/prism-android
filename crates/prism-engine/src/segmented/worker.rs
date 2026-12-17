@@ -16,7 +16,7 @@ use crate::progress::DownloadEvent;
 /// Upper bound for a server-suggested `Retry-After`.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Target duration of one bounded request at the connection's measured speed.
-const REQUEST_SECONDS: f64 = 2.0;
+const REQUEST_SECONDS: f64 = 3.0;
 
 enum Pump {
     /// The assignment is finished (or was shrunk/raced away below the cursor).
@@ -207,6 +207,11 @@ impl<F: RangeFetcher> Worker<F> {
             match self.pump(stream, a, &mut cursor, req_end, generation).await {
                 Ok(Pump::SegmentDone) => current = None,
                 Ok(Pump::RangeDone) => {
+                    // After the first healthy bounded range completes, promote to full-segment
+                    // requests so the keep-alive socket streams continuously without teardown overhead.
+                    if self.ever_streamed && self.request_size < ctx.max_request {
+                        self.request_size = ctx.max_request;
+                    }
                     // Between requests is a good moment to retire (the segment goes back to
                     // the pool and is taken over as a whole by another worker).
                     if !a.race && ctx.try_retire() {

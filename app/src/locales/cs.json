@@ -966,7 +966,6 @@
     "many": "{count} probíhá",
     "other": "{count} probíhá"
   },
-  "Nothing downloading — open Rism": "Nic se nestahuje — otevřít Rism",
   "{time} left": "zbývá {time}",
   "Couldn’t read the torrent": "Torrent se nepodařilo načíst",
   "Reading metadata…": "Načítají se metadata…",
@@ -1396,9 +1395,14 @@
   "Stay in the loop": "Zůstaňte v obraze",
   "Live progress in your notification shade and know the moment your download finishes.": "Živý průběh v oznámeních a okamžité upozornění po dokončení stahování.",
   "Save to Download/Rism": "Ukládat do Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Udržujte všechny soubory přehledně v Download/Rism, viditelné v každém správci souborů.",
   "One-tap APK install": "Instalace APK jedním klepnutím",
   "Open downloaded APK files directly in the Android installer with a single tap.": "Otevírejte stažené soubory APK přímo v instalátoru Androidu jedním klepnutím.",
   "Download complete: {name}": "Stahování dokončeno: {name}",
-  "Already in your downloads": "Už je ve vašich stahováních"
+  "Already in your downloads": "Už je ve vašich stahováních",
+  "No active downloads": "Žádné aktivní stahování",
+  "No completed downloads yet": "Zatím žádná dokončená stahování",
+  "No paused downloads": "Žádná pozastavená stahování",
+  "Paused downloads appear here.": "Zde se zobrazují pozastavená stahování.",
+  "No failed downloads": "Žádná neúspěšná stahování",
+  "Failed downloads appear here.": "Zde se zobrazují neúspěšná stahování."
 }

@@ -918,7 +918,6 @@
   "{count} in progress": {
     "other": "{count} sedang berjalan"
   },
-  "Nothing downloading — open Rism": "Tidak ada yang diunduh — buka Rism",
   "{time} left": "sisa {time}",
   "Include {name}": "Sertakan {name}",
   "Add torrent": "Tambah torrent",
@@ -1324,9 +1323,14 @@
   "Stay in the loop": "Tetap terhubung",
   "Live progress in your notification shade and know the moment your download finishes.": "Pantau progres langsung di bilah notifikasi dan tahu begitu unduhan selesai.",
   "Save to Download/Rism": "Simpan ke Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Simpan semua file rapi di Download/Rism agar terlihat di semua pengelola file.",
   "One-tap APK install": "Pasang APK sekali ketuk",
   "Open downloaded APK files directly in the Android installer with a single tap.": "Buka file APK yang diunduh langsung di pemasang Android dengan sekali ketuk.",
   "Download complete: {name}": "Unduhan selesai: {name}",
-  "Already in your downloads": "Sudah ada di unduhan Anda"
+  "Already in your downloads": "Sudah ada di unduhan Anda",
+  "No active downloads": "Tidak ada unduhan aktif",
+  "No completed downloads yet": "Belum ada unduhan selesai",
+  "No paused downloads": "Tidak ada unduhan dijeda",
+  "Paused downloads appear here.": "Unduhan yang dijeda muncul di sini.",
+  "No failed downloads": "Tidak ada unduhan gagal",
+  "Failed downloads appear here.": "Unduhan yang gagal muncul di sini."
 }

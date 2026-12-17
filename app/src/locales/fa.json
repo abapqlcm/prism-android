@@ -937,7 +937,6 @@
     "one": "{count} در حال انجام",
     "other": "{count} در حال انجام"
   },
-  "Nothing downloading — open Rism": "دانلودی در جریان نیست — Rism را باز کنید",
   "{time} left": "{time} باقی‌مانده",
   "Include {name}": "شامل کردن {name}",
   "Add torrent": "افزودن تورنت",
@@ -1348,9 +1347,14 @@
   "Stay in the loop": "همیشه در جریان باشید",
   "Live progress in your notification shade and know the moment your download finishes.": "نمایش پیشرفت زنده در نوار اعلان و اطلاع فوری به محض اتمام دانلود.",
   "Save to Download/Rism": "ذخیره در پوشه Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "همه فایل‌ها مرتب در پوشه Download/Rism ذخیره می‌شوند تا در هر فایل‌منیجری دیده شوند.",
   "One-tap APK install": "نصب یک‌لمسی فایل APK",
   "Open downloaded APK files directly in the Android installer with a single tap.": "فایل‌های APK دانلودشده را با یک لمس مستقیم در نصب‌کننده اندروید باز کنید.",
   "Download complete: {name}": "دانلود کامل شد: {name}",
-  "Already in your downloads": "از قبل در دانلودهای شما وجود دارد"
+  "Already in your downloads": "از قبل در دانلودهای شما وجود دارد",
+  "No active downloads": "دانلود فعالی وجود ندارد",
+  "No completed downloads yet": "هنوز دانلود تکمیل‌شده‌ای وجود ندارد",
+  "No paused downloads": "دانلود متوقف‌شده‌ای وجود ندارد",
+  "Paused downloads appear here.": "دانلودهای متوقف‌شده اینجا نمایش داده می‌شوند.",
+  "No failed downloads": "دانلود ناموفقی وجود ندارد",
+  "Failed downloads appear here.": "دانلودهای ناموفق اینجا نمایش داده می‌شوند."
 }

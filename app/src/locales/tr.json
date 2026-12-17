@@ -930,7 +930,6 @@
     "one": "{count} devam ediyor",
     "other": "{count} devam ediyor"
   },
-  "Nothing downloading — open Rism": "İndirilen bir şey yok — Rism'i aç",
   "{time} left": "{time} kaldı",
   "Couldn’t read the torrent": "Torrent okunamadı",
   "Reading metadata…": "Meta veriler okunuyor…",
@@ -1348,9 +1347,14 @@
   "Stay in the loop": "Takipte kalın",
   "Live progress in your notification shade and know the moment your download finishes.": "Bildirim panelinde canlı ilerleme görün ve indirme bittiği anda haberdar olun.",
   "Save to Download/Rism": "Download/Rism klasörüne kaydet",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Tüm dosyaları her dosya yöneticisinde görüncek şekilde Download/Rism içine düzenli kaydedin.",
   "One-tap APK install": "Tek dokunuşla APK yükle",
   "Open downloaded APK files directly in the Android installer with a single tap.": "İndirilen APK dosyalarını tek dokunuşla doğrudan Android yükleyicisinde açın.",
   "Download complete: {name}": "İndirme tamamlandı: {name}",
-  "Already in your downloads": "Zaten indirmelerinizde var"
+  "Already in your downloads": "Zaten indirmelerinizde var",
+  "No active downloads": "Etkin indirme yok",
+  "No completed downloads yet": "Henüz tamamlanan indirme yok",
+  "No paused downloads": "Duraklatılmış indirme yok",
+  "Paused downloads appear here.": "Duraklatılan indirmeler burada görünür.",
+  "No failed downloads": "Başarısız indirme yok",
+  "Failed downloads appear here.": "Başarısız indirmeler burada görünür."
 }

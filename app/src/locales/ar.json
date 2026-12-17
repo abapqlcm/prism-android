@@ -1013,7 +1013,6 @@
     "many": "قيد التنفيذ: {count}",
     "other": "قيد التنفيذ: {count}"
   },
-  "Nothing downloading — open Rism": "لا شيء قيد التنزيل — افتح Rism",
   "{time} left": "متبقٍ: {time}",
   "Include {name}": "تضمين {name}",
   "Add torrent": "إضافة تورنت",
@@ -1444,9 +1443,14 @@
   "Stay in the loop": "ابقَ على اطّلاع",
   "Live progress in your notification shade and know the moment your download finishes.": "تقدّم مباشر في شريط الإشعارات وتنبيه فوري فور اكتمال التنزيل.",
   "Save to Download/Rism": "الحفظ في Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "احفظ ملفاتك منظّمة في Download/Rism لتظهر في أي مدير ملفات.",
   "One-tap APK install": "تثبيت APK بنقرة واحدة",
   "Open downloaded APK files directly in the Android installer with a single tap.": "افتح ملفات APK المنزّلة مباشرة في مثبّت أندرويد بنقرة واحدة.",
   "Download complete: {name}": "اكتمل التنزيل: {name}",
-  "Already in your downloads": "موجود بالفعل في تنزيلاتك"
+  "Already in your downloads": "موجود بالفعل في تنزيلاتك",
+  "No active downloads": "لا توجد تنزيلات نشطة",
+  "No completed downloads yet": "لا توجد تنزيلات مكتملة بعد",
+  "No paused downloads": "لا توجد تنزيلات متوقفة مؤقتًا",
+  "Paused downloads appear here.": "تظهر التنزيلات المتوقفة مؤقتًا هنا.",
+  "No failed downloads": "لا توجد تنزيلات فاشلة",
+  "Failed downloads appear here.": "تظهر التنزيلات الفاشلة هنا."
 }

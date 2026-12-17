@@ -14,6 +14,7 @@ import { readClipboardText } from "../lib/win";
 import { BottomSheet } from "./BottomSheet";
 import { haptic } from "./haptics";
 import { openDownloadedFile } from "./openFile";
+import { useMobileUi } from "./mobileStore";
 
 export function AddUrlSheet({
   open,
@@ -24,7 +25,7 @@ export function AddUrlSheet({
   open: boolean;
   initialUrl?: string;
   onClose: () => void;
-  onAdded: () => void;
+  onAdded: (itemId?: string) => void;
 }) {
   const categories = useApp((s) => s.categories);
   const queues = useApp((s) => s.queues);
@@ -44,6 +45,7 @@ export function AddUrlSheet({
   const [submitting, setSubmitting] = useState(false);
   const [capture, setCapture] = useState<CaptureInfo | null>(null);
   const [duplicateDismissed, setDuplicateDismissed] = useState(false);
+  const [conflict, setConflict] = useState<"rename" | "overwrite">("rename");
   const [error, setError] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
 
@@ -142,6 +144,7 @@ export function AddUrlSheet({
       userEditedNameRef.current = false;
       setCapture(null);
       setDuplicateDismissed(false);
+      setConflict("rename");
       setError(null);
       setProbing(false);
       setSubmitting(false);
@@ -155,6 +158,7 @@ export function AddUrlSheet({
     const seed = (initialUrl ?? "").trim();
     setUrl(seed);
     setDuplicateDismissed(false);
+    setConflict("rename");
     setError(null);
     setMode(settings?.downloads.autoStart === false ? "later" : "now");
     if (seed && seed !== probedUrlRef.current) {
@@ -204,6 +208,7 @@ export function AddUrlSheet({
       mode: startMode,
       username: username.trim() || undefined,
       password: password || undefined,
+      conflict,
     };
     setSubmitting(true);
     setError(null);
@@ -220,7 +225,9 @@ export function AddUrlSheet({
         body: finalName,
         ms: 2400,
       });
-      onAdded();
+      useMobileUi.getState().setFilterStatus("all");
+      useMobileUi.getState().setLastAddedId(added.id);
+      onAdded(added.id);
       onClose();
     } catch (e) {
       haptic("error");
@@ -423,6 +430,7 @@ export function AddUrlSheet({
               onClick={() => {
                 haptic("light");
                 setDuplicateDismissed(true);
+                setConflict("overwrite");
                 if (!capture && trimmedUrl) void probeUrl(trimmedUrl);
               }}
             >
@@ -531,6 +539,28 @@ export function AddUrlSheet({
               ))}
             </div>
           </div>
+
+          {(capture.exists || duplicateDismissed) ? (
+            <div className="m-field">
+              <label className="m-label">{t("File name")}</label>
+              <div className="m-pills">
+                <button
+                  type="button"
+                  className={`m-pill-opt${conflict === "overwrite" ? " is-active" : ""}`}
+                  onClick={() => { haptic("light"); setConflict("overwrite"); }}
+                >
+                  {t("Overwrite")}
+                </button>
+                <button
+                  type="button"
+                  className={`m-pill-opt${conflict === "rename" ? " is-active" : ""}`}
+                  onClick={() => { haptic("light"); setConflict("rename"); }}
+                >
+                  {t("Rename")}
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           <button
             type="button"

@@ -1,10 +1,10 @@
-// Opens a completed download cleanly via Android FileProvider + MIME type,
-// prompting gracefully for REQUEST_INSTALL_PACKAGES before opening .apk files.
+// Opens a completed download cleanly via Android FileProvider / explicit APK Package Installer,
+// prompting just-in-time for REQUEST_INSTALL_PACKAGES and showing a clean Re-download prompt if missing.
 
 import { api } from "../lib/api";
 import { t } from "../lib/i18n";
-import type { DownloadItem } from "../lib/types";
 import { useApp } from "../lib/store";
+import type { DownloadItem } from "../lib/types";
 import { toast } from "../lib/ui";
 import { haptic } from "./haptics";
 import { useMobileUi } from "./mobileStore";
@@ -43,40 +43,47 @@ export async function openDownloadedFile(item: DownloadItem): Promise<boolean> {
       });
       return false;
     }
+    if (code === "not_found") {
+      haptic("warning");
+      const name = item.fileName || item.url;
+      toast(t("File missing"), {
+        kind: "error",
+        body: name,
+        action: {
+          label: t("Download again"),
+          run: () => {
+            useMobileUi.getState().openSheet({ kind: "addUrl", initialUrl: item.url });
+          },
+        },
+        ms: 6500,
+      });
+      return false;
+    }
     haptic("error");
-    const msg =
-      code === "not_found"
-        ? t("File missing")
-        : code === "no_app"
-          ? t("Could not open the file")
-          : t("Could not open the file");
-    toast(msg, { kind: "error", ms: 3200 });
+    toast(t("Could not open the file"), { kind: "error", body: item.fileName || undefined, ms: 3200 });
     return false;
   }
 }
 
 /**
- * Called when MainActivity resumes from Android's "Install unknown apps" settings screen.
- * Automatically resumes the APK install if granted, or shows a clear human message if denied.
+ * Called when MainActivity resumes or regains window focus after Android "Install unknown apps" settings.
+ * Re-checks canRequestPackageInstalls() live and auto-continues into Package Installer when granted.
  */
-export async function resumePendingApkInstall(): Promise<void> {
-  const { pendingInstallItemId, pendingInstallFileName, setPendingInstall } = useMobileUi.getState();
-  if (!pendingInstallItemId) return;
+export async function resumePendingApkInstall(): Promise<boolean> {
+  const { pendingInstallItemId, setPendingInstall } = useMobileUi.getState();
+  if (!pendingInstallItemId) return false;
   const perms = await api.mobileGetPermissionStates().catch(() => null);
-  if (!perms) return;
+  if (!perms) return false;
   if (perms.installPackages) {
     const item = useApp.getState().items[pendingInstallItemId];
     setPendingInstall(null, null);
+    if (useMobileUi.getState().sheet?.kind === "permissionPrompt") {
+      useMobileUi.getState().closeSheet();
+    }
     if (item) {
       await openDownloadedFile(item);
+      return true;
     }
-  } else {
-    setPendingInstall(null, null);
-    const label = pendingInstallFileName || "APK";
-    toast(t("Could not open the file"), {
-      kind: "error",
-      body: `${label} — ${t("Allow")} APK`,
-      ms: 4200,
-    });
   }
+  return false;
 }

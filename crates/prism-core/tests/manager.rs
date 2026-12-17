@@ -1945,3 +1945,69 @@ async fn confirm_capture_creates_visible_item_and_updates_category_folder() {
     assert_eq!(sha256_file(&done_path), expected_sha256(9, 65536));
     core.shutdown().await;
 }
+
+/// Bug #13 & #14 acceptance: 10x Start-download (including Download again on an existing file)
+/// and 10x download-to-completion with zero panics/crashes, active status on start, clean rename,
+/// and verified SHA-256 content on every single run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stress_10x_start_and_complete_including_redownload_over_existing_file() {
+    let server = TestServer::start(ServerConfig::default()).await.unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let core = Core::start(CoreOptions {
+        data_dir: tmp.path().join("data"),
+        ipc: false,
+        clipboard: false,
+    })
+    .await
+    .unwrap();
+    let dl_root = tmp.path().join("Download").join("Rism");
+    std::fs::create_dir_all(dl_root.join("APK")).unwrap();
+    core.update_settings(&serde_json::json!({
+        "downloads": { "defaultDir": dl_root, "useCategoryFolders": true, "defaultConnections": 32 },
+        "antivirus": { "enabled": false },
+    }))
+    .unwrap();
+
+    let size: u64 = 2 << 20;
+    let url = server.url(&format!("/file/v2rayNG_2.4.6.apk?size={size}&seed=42&throttle=4M"));
+    let expected = expected_sha256(42, size);
+    let mut rx = core.subscribe();
+
+    // Pre-seed an existing completed item so Download again hits the exact existing-file path.
+    let existing_path = dl_root.join("APK").join("v2rayNG_2.4.6.apk");
+    std::fs::write(&existing_path, b"old-apk-bytes").unwrap();
+
+    for run in 0..10 {
+        let info = core.capture(
+            NewItem {
+                url: url.clone(),
+                ..Default::default()
+            },
+            CaptureSource::Manual,
+        );
+        assert_eq!(info.category, "apk");
+        let item = core
+            .confirm_capture(CaptureDecision {
+                id: info.id.clone(),
+                file_name: Some("v2rayNG_2.4.6.apk".into()),
+                category: Some("apk".into()),
+                mode: StartMode::Now,
+                ..Default::default()
+            })
+            .unwrap();
+        // Must immediately be active (connecting/downloading) and NEVER stuck Paused 0%.
+        assert!(
+            item.status.is_active(),
+            "run {run}: expected active status immediately after Start, got {:?}",
+            item.status
+        );
+        let done_path = wait_completed(&mut rx, &item.id).await;
+        assert_eq!(done_path.parent().unwrap(), dl_root.join("APK"));
+        assert_eq!(sha256_file(&done_path), expected, "run {run}: sha256 mismatch");
+        // Ensure original pre-seeded file was not clobbered by Rename policy.
+        assert_eq!(std::fs::read(&existing_path).unwrap(), b"old-apk-bytes");
+    }
+
+    assert_eq!(core.statistics().unwrap().total.files, 10);
+    core.shutdown().await;
+}

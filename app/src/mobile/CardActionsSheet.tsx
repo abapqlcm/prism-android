@@ -1,4 +1,4 @@
-// Direct quick-actions bottom sheet for a download card (Pause/Resume, Details, Copy link, Delete).
+// Direct quick-actions bottom sheet for a download card (Pause/Resume, Details, Copy link, explicit Delete — no Trash).
 
 import { Icon } from "../design/icons";
 import { api } from "../lib/api";
@@ -8,8 +8,8 @@ import { useApp } from "../lib/store";
 import { attempt, toast } from "../lib/ui";
 import { copyText } from "../lib/win";
 import { BottomSheet } from "./BottomSheet";
-import { useMobileUi } from "./mobileStore";
 import { openDownloadedFile } from "./openFile";
+import { useMobileUi } from "./mobileStore";
 
 export function CardActionsSheet({
   open,
@@ -37,35 +37,20 @@ export function CardActionsSheet({
   const pausable = canPause(status);
   const resumable = canResume(item.status);
   const completed = item.status === "completed";
-  const inTrash = item.trashed;
 
   const handleDelete = () => {
     onClose();
-    if (inTrash || settings?.general.confirmDelete) {
-      openSheet({ kind: "confirmDelete", ids: [item.id], trash: inTrash });
+    if (settings?.general.confirmDelete) {
+      openSheet({ kind: "confirmDelete", ids: [item.id] });
     } else {
-      const permanent = !(settings?.general.useTrash ?? true);
-      void attempt(api.deleteItems([item.id], false, permanent), t("Could not delete"));
+      void attempt(api.deleteItems([item.id], false, true), t("Could not delete"));
     }
   };
 
   return (
     <BottomSheet open={open} title={item.fileName || item.url} onClose={onClose}>
       <div className="m-card-list" style={{ gap: 8 }}>
-        {inTrash ? (
-          <button
-            type="button"
-            className="m-btn m-btn--primary m-btn--full"
-            onClick={() => {
-              void attempt(api.restoreItems([item.id]), t("Could not restore"));
-              toast(t("Download restored"), { kind: "success", ms: 2400 });
-              onClose();
-            }}
-          >
-            <Icon name="restore" size={18} />
-            <span>{t("Restore")}</span>
-          </button>
-        ) : completed ? (
+        {completed ? (
           <button
             type="button"
             className="m-btn m-btn--primary m-btn--full"

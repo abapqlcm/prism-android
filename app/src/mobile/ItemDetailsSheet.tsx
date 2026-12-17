@@ -1,9 +1,10 @@
-// Download details bottom sheet: live metrics, speed chart, segment map, and touch actions.
+// Download details bottom sheet: live metrics, speed chart, clean 32-connection list (no run-together text),
+// explicit Delete (no Trash), portaled cleanly with zero ghosting.
 
 import { useState } from "react";
 import { Icon } from "../design/icons";
 import { api } from "../lib/api";
-import { formatDate, formatDuration, formatSpeed } from "../lib/format";
+import { formatBytes, formatDate, formatDuration, formatSpeed } from "../lib/format";
 import { t } from "../lib/i18n";
 import {
   bytesLine,
@@ -14,15 +15,47 @@ import {
   statusView,
 } from "../lib/present";
 import { useApp } from "../lib/store";
+import type { SegmentInfo } from "../lib/types";
 import { attempt, toast } from "../lib/ui";
 import { copyText } from "../lib/win";
 import { useItemDetails } from "../components/useItemDetails";
-import { ConnectionLanes, FileMap, SpeedChart } from "../components/Visuals";
+import { FileMap, SpeedChart } from "../components/Visuals";
 import { BottomSheet } from "./BottomSheet";
 import { AnimatedSpeed, CompletionCheck, MobileFileTile, MobileProgressBar } from "./MobilePrimitives";
 import { openDownloadedFile } from "./openFile";
 import { friendlyDownloadError } from "./storageErrors";
 import { useMobileUi } from "./mobileStore";
+
+const SPECTRUM = ["#8b7bff", "#6a8cff", "#46a8ff", "#2fcbe6", "#2ed3a9", "#7ad66a", "#f2c14e", "#ff7f8f"];
+
+/** Clean mobile connection table showing ALL active connections (up to 32) with crisp separated columns. */
+export function MobileConnectionsList({ segments }: { segments: SegmentInfo[] }) {
+  const active = segments.filter((s) => s.state === "active");
+  if (active.length === 0) {
+    return <div className="m-row__desc">{t("No active connections.")}</div>;
+  }
+  const topSpeed = Math.max(1, ...active.map((s) => s.speed || 0));
+  return (
+    <div className="m-conn-table" role="list">
+      {active.map((s, i) => {
+        const span = Math.max(1, s.end - s.start);
+        const frac = Math.min(1, Math.max(0, (s.pos - s.start) / span));
+        const color = SPECTRUM[i % SPECTRUM.length];
+        return (
+          <div key={`${s.start}-${s.end}-${i}`} className="m-conn-row" role="listitem">
+            <span className="m-conn-row__id m-tnum" style={{ color }}>{`#${String(i + 1).padStart(2, "0")}`}</span>
+            <span className="m-conn-row__range m-tnum">{`${formatBytes(s.start)} – ${formatBytes(s.end)}`}</span>
+            <span className="m-conn-row__bar" aria-hidden="true">
+              <span className="m-conn-row__fill" style={{ width: `${Math.round(frac * 100)}%`, background: color }} />
+            </span>
+            <span className="m-conn-row__speed m-tnum">{formatSpeed(s.speed)}</span>
+          </div>
+        );
+      })}
+      {topSpeed > 0 ? null : null}
+    </div>
+  );
+}
 
 export function ItemDetailsSheet({
   open,
@@ -66,7 +99,6 @@ export function ItemDetailsSheet({
         : null;
   const fallbackHistory = details?.speedHistory?.length ? details.speedHistory : [speed, speed];
   const peakSpeed = fallbackHistory.length > 0 ? Math.max(speed, ...fallbackHistory) : speed;
-  const inTrash = item.trashed;
 
   const doCopy = async () => {
     if (await copyText(item.url)) {
@@ -92,90 +124,62 @@ export function ItemDetailsSheet({
         </button>
       }
       footer={
-        inTrash ? (
-          <>
+        <>
+          {completed ? (
             <button
               type="button"
               className="m-btn m-btn--primary"
               style={{ flex: 1 }}
               onClick={() => {
-                void attempt(api.restoreItems([item.id]), t("Could not restore"));
+                void openDownloadedFile(item);
                 onClose();
               }}
             >
-              <Icon name="restore" size={18} />
-              <span>{t("Restore")}</span>
+              <Icon name="open-file" size={18} />
+              <span>{t("Open")}</span>
             </button>
+          ) : pausable ? (
             <button
               type="button"
-              className="m-btn m-btn--danger"
-              onClick={() => {
-                onClose();
-                openSheet({ kind: "confirmDelete", ids: [item.id], trash: true });
-              }}
+              className="m-btn m-btn--tonal"
+              style={{ flex: 1 }}
+              onClick={() => void attempt(api.pauseItems([item.id]), t("Could not stop downloads"))}
             >
-              <Icon name="delete" size={18} />
-              <span>{t("Delete")}</span>
+              <Icon name="pause" size={18} />
+              <span>{t("Pause")}</span>
             </button>
-          </>
-        ) : (
-          <>
-            {completed ? (
-              <button
-                type="button"
-                className="m-btn m-btn--primary"
-                style={{ flex: 1 }}
-                onClick={() => {
-                  void openDownloadedFile(item);
-                  onClose();
-                }}
-              >
-                <Icon name="open-file" size={18} />
-                <span>{t("Open")}</span>
-              </button>
-            ) : pausable ? (
-              <button
-                type="button"
-                className="m-btn m-btn--danger"
-                style={{ flex: 1 }}
-                onClick={() => void attempt(api.pauseItems([item.id]), t("Could not stop downloads"))}
-              >
-                <Icon name="pause" size={18} />
-                <span>{t("Pause")}</span>
-              </button>
-            ) : resumable ? (
-              <button
-                type="button"
-                className="m-btn m-btn--primary"
-                style={{ flex: 1 }}
-                onClick={() => void attempt(api.startItems([item.id]), t("Could not start downloads"))}
-              >
-                <Icon name="play" size={18} />
-                <span>{t("Resume")}</span>
-              </button>
-            ) : null}
+          ) : resumable ? (
             <button
               type="button"
-              className="m-btn m-btn--danger"
-              onClick={() => {
-                onClose();
-                openSheet({ kind: "confirmDelete", ids: [item.id], trash: false });
-              }}
+              className="m-btn m-btn--primary"
+              style={{ flex: 1 }}
+              onClick={() => void attempt(api.startItems([item.id]), t("Could not start downloads"))}
             >
-              <Icon name="delete" size={18} />
-              <span>{t("Delete")}</span>
+              <Icon name="play" size={18} />
+              <span>{t("Resume")}</span>
             </button>
-          </>
-        )
+          ) : null}
+          <button
+            type="button"
+            className="m-btn m-btn--danger"
+            onClick={() => {
+              onClose();
+              openSheet({ kind: "confirmDelete", ids: [item.id] });
+            }}
+          >
+            <Icon name="delete" size={18} />
+            <span>{t("Delete")}</span>
+          </button>
+        </>
       }
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        {completed ? <CompletionCheck size={46} /> : <MobileFileTile item={item} />}
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        {completed ? <CompletionCheck size={40} /> : <MobileFileTile item={item} small />}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="m-card__name m-clamp2 m-selectable">{item.fileName || item.url}</div>
           <div className="m-card__sub" style={{ marginTop: 4 }}>
             <span className="m-status-chip">
-              <Icon name={st.icon} size={12} />
+              <Icon name={st.icon} size={11} />
               <span>{st.label}</span>
             </span>
             <span className="m-tnum">{bytesLine(item, prog)}</span>
@@ -194,8 +198,7 @@ export function ItemDetailsSheet({
         <div className="m-metric">
           <span className="m-metric__k">{t("Status")}</span>
           <span className="m-metric__v">
-            {st.label}
-            {pct != null ? ` · ${formatPct(pct)}` : ""}
+            {st.label}{pct != null ? ` · ${formatPct(pct)}` : ""}
           </span>
         </div>
         <div className="m-metric">
@@ -237,18 +240,26 @@ export function ItemDetailsSheet({
                 : "—"}
           </span>
         </div>
-        <SpeedChart samples={fallbackHistory} height={116} labels={false} />
+        <SpeedChart samples={fallbackHistory} height={110} labels={false} />
       </div>
 
       {details && details.segments.length > 0 && (item.size ?? 0) > 0 ? (
-        <div className="m-detail-box">
-          <div className="m-label">
-            <span>{t("Connections")}</span>
-            <span className="m-tnum">{details.segments.length}</span>
+        <>
+          <div className="m-detail-box">
+            <div className="m-label">
+              <span>{t("Connections")}</span>
+              <span className="m-tnum">{details.segments.filter((s) => s.state === "active").length || details.segments.length}</span>
+            </div>
+            <FileMap segments={details.segments} size={item.size ?? 0} />
           </div>
-          <FileMap segments={details.segments} size={item.size ?? 0} />
-          <ConnectionLanes segments={details.segments} max={6} />
-        </div>
+          <div className="m-detail-box">
+            <div className="m-label">
+              <span>{t("Connections")}</span>
+              <span className="m-tnum">{details.segments.filter((s) => s.state === "active").length} / {item.connections}</span>
+            </div>
+            <MobileConnectionsList segments={details.segments} />
+          </div>
+        </>
       ) : null}
 
       <div className="m-detail-box">

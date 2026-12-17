@@ -540,16 +540,38 @@ impl Core {
         }
         let current = self.item(id).ok_or_else(|| anyhow!("unknown item"))?;
         // Moving/renaming a finished file moves it on disk too.
+        let mut effective_save_dir: Option<PathBuf> = None;
+        let mut effective_file_name: Option<String> = None;
         if current.status == Status::Completed
             && (patch.file_name.is_some() || patch.save_dir.is_some())
         {
             let from = current.path();
             let to_dir = patch.save_dir.clone().unwrap_or(current.save_dir.clone());
             let to_name = patch.file_name.clone().unwrap_or(current.file_name.clone());
-            let to = to_dir.join(sanitize_name(&to_name));
+            let clean_name = sanitize_name(&to_name);
+            let to = to_dir.join(&clean_name);
+            effective_save_dir = Some(to_dir.clone());
+            effective_file_name = Some(clean_name);
             if from.exists() && from != to {
-                std::fs::create_dir_all(&to_dir)?;
-                move_file(&from, &to)?;
+                if let Err(e) = std::fs::create_dir_all(&to_dir).and_then(|()| move_file(&from, &to)) {
+                    #[cfg(target_os = "android")]
+                    if e.kind() == std::io::ErrorKind::PermissionDenied {
+                        // MediaStore file owned by system cannot be unlinked directly; fall back to unique name.
+                        if let Some(alt) = prism_engine::filename::unique_path(&to_dir, &to_name, ".prismpart", false) {
+                            let _ = std::fs::create_dir_all(&to_dir);
+                            move_file(&from, &alt)?;
+                            if let Some(alt_name) = alt.file_name().map(|n| n.to_string_lossy().into_owned()) {
+                                effective_file_name = Some(alt_name);
+                            }
+                        } else {
+                            return Err(e.into());
+                        }
+                    } else {
+                        return Err(e.into());
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    return Err(e.into());
+                }
             }
         }
         let limit = patch.speed_limit;
@@ -561,6 +583,12 @@ impl Core {
                 }
                 if let Some(v) = patch.save_dir {
                     item.save_dir = v;
+                }
+                if let Some(v) = effective_save_dir {
+                    item.save_dir = v;
+                }
+                if let Some(v) = effective_file_name {
+                    item.file_name = v;
                 }
                 if let Some(v) = patch.description {
                     item.description = v;
@@ -1024,7 +1052,10 @@ impl Core {
                 let Some(item) = st.items.get(&id).cloned() else {
                     continue;
                 };
-                let p = st.jobs[&id].progress(&item);
+                let Some(job) = st.jobs.get(&id) else {
+                    continue;
+                };
+                let p = job.progress(&item);
                 if sample_history {
                     let h = st.speed_history.entry(id.clone()).or_default();
                     h.push_back(p.speed);
@@ -1090,6 +1121,10 @@ impl Core {
         platform_keep_awake(self);
         match outcome.result {
             jobs::JobResult::Completed { path, size } => {
+                // Idempotent guard: ignore duplicate completion outcomes for an already-completed item.
+                if self.item(&id).is_some_and(|i| i.status == Status::Completed) {
+                    return;
+                }
                 let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                 self.with_item(&id, |i| {
                     i.status = Status::Processing;

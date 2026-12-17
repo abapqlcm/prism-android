@@ -14,12 +14,13 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import org.json.JSONArray
 import org.json.JSONObject
 
+const val TAG_RISM = "Rism"
 const val CHANNEL_ACTIVE = "rism_downloads_active"
 const val CHANNEL_COMPLETE = "rism_downloads_complete"
 const val NOTIF_ID_PROGRESS = 4201
@@ -36,34 +37,102 @@ const val EXTRA_ITEM_ID = "item_id"
 
 fun ensureNotificationChannels(ctx: Context) {
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-  val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-  val active = NotificationChannel(
-    CHANNEL_ACTIVE,
-    "Active downloads",
-    NotificationManager.IMPORTANCE_LOW
-  ).apply {
-    description = "Ongoing progress while Rism is downloading files"
-    setShowBadge(false)
-    enableVibration(false)
+  try {
+    val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    val active = NotificationChannel(
+      CHANNEL_ACTIVE,
+      "Active downloads",
+      NotificationManager.IMPORTANCE_LOW
+    ).apply {
+      description = "Ongoing progress while Rism is downloading files"
+      setShowBadge(false)
+      enableVibration(false)
+    }
+    val complete = NotificationChannel(
+      CHANNEL_COMPLETE,
+      "Completed downloads",
+      NotificationManager.IMPORTANCE_HIGH
+    ).apply {
+      description = "Alerts when downloads finish or need attention"
+      setShowBadge(true)
+    }
+    nm.createNotificationChannel(active)
+    nm.createNotificationChannel(complete)
+  } catch (t: Throwable) {
+    Log.e(TAG_RISM, "ensureNotificationChannels failed", t)
   }
-  val complete = NotificationChannel(
-    CHANNEL_COMPLETE,
-    "Completed downloads",
-    NotificationManager.IMPORTANCE_HIGH
-  ).apply {
-    description = "Alerts when downloads finish or need attention"
-    setShowBadge(true)
-  }
-  nm.createNotificationChannel(active)
-  nm.createNotificationChannel(complete)
 }
 
 fun canPostNotifications(ctx: Context): Boolean {
-  if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    return ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+  return try {
+    if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    } else {
+      true
+    }
+  } catch (_: Throwable) {
+    false
   }
-  return true
+}
+
+/**
+ * Posts a high-priority completion/failure notification directly via NotificationManager.
+ * Never starts a Service, avoiding Android 8+ background IllegalStateException crashes.
+ */
+fun postCompletionNotification(ctx: Context, rawJson: String) {
+  try {
+    if (!canPostNotifications(ctx)) return
+    ensureNotificationChannels(ctx)
+    val json = try { JSONObject(rawJson) } catch (_: Throwable) { return }
+    val fileName = json.optString("fileName", "Download complete")
+    val sizeText = json.optString("size", "")
+    val folder = json.optString("folder", "Download/Rism")
+    val openPath = json.optString("path", "")
+    val failed = json.optBoolean("failed", false)
+    val notifId = NOTIF_ID_COMPLETE_BASE + (json.optString("id", fileName).hashCode() and 0x0FFF)
+
+    val tapIntent = Intent(ctx, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      putExtra(EXTRA_ITEM_ID, json.optString("id", ""))
+      if (!failed && openPath.isNotEmpty()) {
+        putExtra(EXTRA_OPEN_PATH, openPath)
+      }
+    }
+    val pi = PendingIntent.getActivity(
+      ctx,
+      notifId,
+      tapIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val title = if (failed) "Download failed" else "Download complete"
+    val body = if (failed) {
+      fileName
+    } else {
+      listOf(fileName, sizeText, folder).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
+    val notif = NotificationCompat.Builder(ctx, CHANNEL_COMPLETE)
+      .setSmallIcon(R.drawable.ic_stat_rism)
+      .setColor(if (failed) 0xFFFF6B6B.toInt() else 0xFF3DD68C.toInt())
+      .setContentTitle(title)
+      .setContentText(body)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+      .setAutoCancel(true)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setCategory(NotificationCompat.CATEGORY_STATUS)
+      .setContentIntent(pi)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .build()
+
+    try {
+      NotificationManagerCompat.from(ctx).notify(notifId, notif)
+    } catch (_: SecurityException) {
+    }
+  } catch (t: Throwable) {
+    Log.e(TAG_RISM, "postCompletionNotification failed", t)
+  }
 }
 
 class DownloadActionReceiver : BroadcastReceiver() {
@@ -87,38 +156,42 @@ class RismDownloadService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    when (intent?.action) {
-      ACTION_STOP -> {
-        releaseWakeLock()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-        return START_NOT_STICKY
-      }
-      ACTION_COMPLETE -> {
-        val raw = intent.getStringExtra(EXTRA_PAYLOAD)
-        if (raw != null) showCompletionNotification(raw)
-        return START_NOT_STICKY
-      }
-      ACTION_START, ACTION_UPDATE -> {
-        val raw = intent.getStringExtra(EXTRA_PAYLOAD)
-        if (raw != null) {
-          val now = System.currentTimeMillis()
-          val sig = raw.hashCode().toString()
-          val isStart = intent.action == ACTION_START
-          if (isStart || (now - lastUpdateMs >= 550L && sig != lastSignature) || now - lastUpdateMs >= 1200L) {
-            lastUpdateMs = now
-            lastSignature = sig
-            val notif = buildProgressNotification(raw)
-            if (isStart) {
-              acquireWakeLock()
-              startForegroundSafe(notif)
-            } else {
-              val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-              nm?.notify(NOTIF_ID_PROGRESS, notif)
+    try {
+      when (intent?.action) {
+        ACTION_STOP -> {
+          releaseWakeLock()
+          stopForegroundSafe()
+          stopSelf()
+          return START_NOT_STICKY
+        }
+        ACTION_COMPLETE -> {
+          val raw = intent.getStringExtra(EXTRA_PAYLOAD)
+          if (raw != null) postCompletionNotification(applicationContext, raw)
+          return START_NOT_STICKY
+        }
+        ACTION_START, ACTION_UPDATE -> {
+          val raw = intent.getStringExtra(EXTRA_PAYLOAD)
+          if (raw != null) {
+            val now = System.currentTimeMillis()
+            val sig = raw.hashCode().toString()
+            val isStart = intent.action == ACTION_START
+            if (isStart || (now - lastUpdateMs >= 550L && sig != lastSignature) || now - lastUpdateMs >= 1200L) {
+              lastUpdateMs = now
+              lastSignature = sig
+              val notif = buildProgressNotification(raw)
+              if (isStart) {
+                acquireWakeLock()
+                startForegroundSafe(notif)
+              } else {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.notify(NOTIF_ID_PROGRESS, notif)
+              }
             }
           }
         }
       }
+    } catch (t: Throwable) {
+      Log.e(TAG_RISM, "RismDownloadService onStartCommand error", t)
     }
     return START_NOT_STICKY
   }
@@ -135,8 +208,20 @@ class RismDownloadService : Service() {
       } else {
         startForeground(NOTIF_ID_PROGRESS, notification)
       }
+    } catch (t: Throwable) {
+      Log.w(TAG_RISM, "startForeground degraded gracefully", t)
+    }
+  }
+
+  private fun stopForegroundSafe() {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+      } else {
+        @Suppress("DEPRECATION")
+        stopForeground(true)
+      }
     } catch (_: Throwable) {
-      // Gracefully degrade if background start is restricted on Android 12+
     }
   }
 
@@ -240,55 +325,5 @@ class RismDownloadService : Service() {
     }
 
     return builder.build()
-  }
-
-  private fun showCompletionNotification(rawJson: String) {
-    if (!canPostNotifications(this)) return
-    val json = try { JSONObject(rawJson) } catch (_: Throwable) { return }
-    val fileName = json.optString("fileName", "Download complete")
-    val sizeText = json.optString("size", "")
-    val folder = json.optString("folder", "Download/Rism")
-    val openPath = json.optString("path", "")
-    val failed = json.optBoolean("failed", false)
-    val notifId = NOTIF_ID_COMPLETE_BASE + (json.optString("id", fileName).hashCode() and 0x0FFF)
-
-    val tapIntent = Intent(this, MainActivity::class.java).apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-      putExtra(EXTRA_ITEM_ID, json.optString("id", ""))
-      if (!failed && openPath.isNotEmpty()) {
-        putExtra(EXTRA_OPEN_PATH, openPath)
-      }
-    }
-    val pi = PendingIntent.getActivity(
-      this,
-      notifId,
-      tapIntent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-
-    val title = if (failed) "Download failed" else "Download complete"
-    val body = if (failed) {
-      fileName
-    } else {
-      listOf(fileName, sizeText, folder).filter { it.isNotEmpty() }.joinToString(" · ")
-    }
-
-    val notif = NotificationCompat.Builder(this, CHANNEL_COMPLETE)
-      .setSmallIcon(R.drawable.ic_stat_rism)
-      .setColor(if (failed) 0xFFFF6B6B.toInt() else 0xFF3DD68C.toInt())
-      .setContentTitle(title)
-      .setContentText(body)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-      .setAutoCancel(true)
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setCategory(NotificationCompat.CATEGORY_STATUS)
-      .setContentIntent(pi)
-      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-      .build()
-
-    try {
-      NotificationManagerCompat.from(this).notify(notifId, notif)
-    } catch (_: SecurityException) {
-    }
   }
 }

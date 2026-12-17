@@ -354,6 +354,11 @@ impl WriterThread {
         data: Bytes,
         permit: OwnedSemaphorePermit,
     ) {
+        let per_worker_cap = if self.write_buffer <= 256 * 1024 {
+            self.write_buffer
+        } else {
+            (self.write_buffer / 4).clamp(64 * 1024, 256 * 1024)
+        };
         if let Some(i) = self.pending.iter().position(|p| p.worker == worker) {
             let p = &mut self.pending[i];
             if p.seg == seg && p.offset + p.data.len() as u64 == offset {
@@ -362,7 +367,7 @@ impl WriterThread {
                     Some(held) => held.merge(permit),
                     None => p.permit = Some(permit),
                 }
-                if p.data.len() >= self.write_buffer {
+                if p.data.len() >= per_worker_cap {
                     let p = self.pending.swap_remove(i);
                     self.write(p);
                 }
@@ -372,7 +377,7 @@ impl WriterThread {
             let p = self.pending.swap_remove(i);
             self.write(p);
         }
-        let mut buf = BytesMut::with_capacity(self.write_buffer.max(data.len()));
+        let mut buf = BytesMut::with_capacity(per_worker_cap.max(data.len()));
         buf.extend_from_slice(&data);
         self.pending.push(Pending {
             worker,

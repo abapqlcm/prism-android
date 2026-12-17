@@ -948,7 +948,6 @@
     "many": "{count} en curso",
     "other": "{count} en curso"
   },
-  "Nothing downloading — open Rism": "Nada en descarga — abrir Rism",
   "{time} left": "quedan {time}",
   "Couldn’t read the torrent": "No se pudo leer el torrent",
   "Reading metadata…": "Leyendo metadatos…",
@@ -1372,9 +1371,14 @@
   "Stay in the loop": "Mantente al tanto",
   "Live progress in your notification shade and know the moment your download finishes.": "Progreso en vivo en tus notificaciones y aviso al instante cuando termine la descarga.",
   "Save to Download/Rism": "Guardar en Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Mantén tus archivos ordenados en Download/Rism, visibles en cualquier gestor de archivos.",
   "One-tap APK install": "Instalar APKs con un toque",
   "Open downloaded APK files directly in the Android installer with a single tap.": "Abre los archivos APK descargados directamente en el instalador de Android con un toque.",
   "Download complete: {name}": "Descarga completada: {name}",
-  "Already in your downloads": "Ya está en tus descargas"
+  "Already in your downloads": "Ya está en tus descargas",
+  "No active downloads": "Sin descargas activas",
+  "No completed downloads yet": "Aún no hay descargas completadas",
+  "No paused downloads": "Sin descargas en pausa",
+  "Paused downloads appear here.": "Las descargas en pausa aparecen aquí.",
+  "No failed downloads": "Sin descargas fallidas",
+  "Failed downloads appear here.": "Las descargas fallidas aparecen aquí."
 }

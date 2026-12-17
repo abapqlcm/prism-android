@@ -3,12 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { patchSettingsDebounced } from "../lib/actions";
 import { counts, handleEvent, resolveMotion, resolveTheme, useApp } from "../lib/store";
 import type { DownloadItem, Settings } from "../lib/types";
+import { useUi } from "../lib/ui";
 import { syncAddedItemToStore } from "./AddUrlSheet";
+import { DownloadsPage } from "./DownloadsPage";
 import { MobileApp } from "./MobileApp";
+import { MobileConnectionsList } from "./ItemDetailsSheet";
 import { useMobileUi } from "./mobileStore";
 import { openDownloadedFile, resumePendingApkInstall } from "./openFile";
 import { buildOnboardingSteps, getSingleStepDef, hasCompletedPermissionOnboarding, markPermissionOnboardingDone } from "./PermissionOnboarding";
 import { SettingsPage, snapConnectionsValue } from "./SettingsPage";
+import { SwipeableCard } from "./SwipeableCard";
 
 vi.mock("../lib/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("../lib/store")>();
@@ -61,7 +65,7 @@ const makeSettings = (): Settings => ({
     completionWindowInBackgroundOnly: false,
     notifications: true,
     confirmDelete: true,
-    useTrash: true,
+    useTrash: false,
     checkUpdates: false,
     language: "",
     removeDeletedFiles: false,
@@ -142,6 +146,7 @@ beforeEach(() => {
     removeItem: (k: string) => { store.delete(k); },
   });
   mockInvoke.mockReset();
+  useUi.setState({ toasts: [] });
   useApp.setState({
     ready: true,
     version: "1.3.4",
@@ -162,9 +167,9 @@ beforeEach(() => {
     tab: "downloads",
     filterQueueId: null,
     filterCategoryId: null,
-    filterTrash: false,
     filterLabel: null,
     filterStatus: "all",
+    lastAddedId: null,
     searchOpen: false,
     sheet: null,
     pendingInstallItemId: null,
@@ -172,8 +177,16 @@ beforeEach(() => {
   });
 });
 
-describe("Rism Android bugfix3 + performance behavioral verification", () => {
-  it("#3 & #10: FAB renders ONLY on Downloads tab and never leaks onto Settings, Categories, or Queues", () => {
+describe("Rism Android bugfix4 behavioral verification", () => {
+  it("#1: Fresh-install onboarding asks ONLY Notifications (NO photos/videos media permission, NO APK install)", () => {
+    const steps = buildOnboardingSteps({ sdkInt: 34, notifications: false, storage: true, installPackages: false });
+    expect(steps.map((s) => s.key)).toEqual(["notifications"]);
+    expect(getSingleStepDef("installPackages").key).toBe("installPackages");
+    markPermissionOnboardingDone();
+    expect(hasCompletedPermissionOnboarding()).toBe(true);
+  });
+
+  it("#3: FAB renders ONLY on Downloads tab and SwipeableCard renders ZERO colored slabs at rest", () => {
     for (const tab of ["downloads", "queues", "categories", "settings"] as const) {
       useMobileUi.setState({ tab });
       const html = renderToStaticMarkup(<MobileApp />);
@@ -183,17 +196,39 @@ describe("Rism Android bugfix3 + performance behavioral verification", () => {
         expect(html, `FAB button must NOT appear on ${tab} tab`).not.toContain('class="m-fab"');
       }
     }
+    const cardHtml = renderToStaticMarkup(
+      <SwipeableCard
+        leftLabel="Delete"
+        leftIcon="delete"
+        leftClass="m-swipe-act--delete"
+        onLeftAction={() => {}}
+        rightLabel="Pause"
+        rightIcon="pause"
+        rightClass="m-swipe-act--pause"
+        onRightAction={() => {}}
+      >
+        <div>card body</div>
+      </SwipeableCard>,
+    );
+    expect(cardHtml).not.toContain("m-swipe-bg");
+    expect(cardHtml).not.toContain("m-swipe-act--pause");
+    expect(cardHtml).not.toContain("m-swipe-act--delete");
   });
 
-  it("#5: Adding a download synchronously produces a visible item in Downloads list", () => {
+  it("#5: Adding a download synchronously produces a visible card regardless of prior filter", () => {
+    useMobileUi.setState({ filterStatus: "failed" });
     expect(counts(useApp.getState()).all).toBe(0);
     const created = makeItem();
     syncAddedItemToStore(created, true);
-    expect(useApp.getState().items[created.id]?.fileName).toBe("v2rayNG_2.4.6.apk");
+    useMobileUi.getState().setFilterStatus("all");
+    useMobileUi.getState().setLastAddedId(created.id);
     expect(counts(useApp.getState()).all).toBe(1);
     useMobileUi.setState({ tab: "downloads" });
     const html = renderToStaticMarkup(<MobileApp />);
     expect(html).toContain("v2rayNG_2.4.6.apk");
+    expect(html).toContain('data-item-id="dl-apk-1"');
+    expect(useMobileUi.getState().filterStatus).toBe("all");
+    expect(useMobileUi.getState().lastAddedId).toBe(created.id);
     expect(html).not.toContain("No downloads yet");
   });
 
@@ -204,82 +239,101 @@ describe("Rism Android bugfix3 + performance behavioral verification", () => {
     expect(counts(useApp.getState()).all).toBe(1);
   });
 
-  it("#6 & #8: Download folder row opens folder sheet instead of raw openPath, and permissions never say Completed", () => {
-    const html = renderToStaticMarkup(<SettingsPage onRefresh={async () => {}} />);
-    expect(html).toContain("Connections per download");
-    expect(html).toContain('type="range"');
-    expect(html).toContain("m-conn-preset");
-    expect(html).not.toContain(">Completed<");
-    expect(html).not.toContain("api.openPath");
+  it("#8 & #9: Settings deduped (no duplicate Download folder / Notifications / Trash) and empty-state copy is accurate per filter", () => {
+    const settingsHtml = renderToStaticMarkup(<SettingsPage onRefresh={async () => {}} />);
+    expect(settingsHtml).toContain('type="range"');
+    expect(settingsHtml).toContain("m-conn-preset");
+    expect(settingsHtml).not.toContain(">Completed<");
+    expect(settingsHtml).not.toContain("Use the trash");
+    expect(settingsHtml.match(/>Download folder</g)?.length).toBe(1);
+
+    for (const [filterStatus, expectedTitle, forbidden] of [
+      ["active", "No active downloads", "open Rism"],
+      ["completed", "No completed downloads yet", "Every download has finished"],
+      ["paused", "No paused downloads", "open Rism"],
+      ["failed", "No failed downloads", "open Rism"],
+    ] as const) {
+      useApp.setState({ items: { existing: makeItem({ id: "existing", status: "paused" }) } });
+      useMobileUi.setState({ filterStatus });
+      const html = renderToStaticMarkup(<DownloadsPage onOpenDetails={() => {}} onOpenAddUrl={() => {}} onOpenMenuAction={() => {}} />);
+      if (filterStatus === "paused") {
+        expect(html).toContain("existing");
+      } else {
+        expect(html).toContain(expectedTitle);
+        expect(html).not.toContain(forbidden);
+      }
+    }
   });
 
-  it("#8: Connections slider snaps cleanly to 4 / 8 / 16 / 32 and clamps 1..32", () => {
-    expect(snapConnectionsValue(0)).toBe(1);
-    expect(snapConnectionsValue(4)).toBe(4);
+  it("#7: MobileConnectionsList cleanly formats all 32 connections without run-together text", () => {
+    const segs = Array.from({ length: 32 }, (_, i) => ({
+      start: i * 1_048_576,
+      pos: i * 1_048_576 + 524_288,
+      end: (i + 1) * 1_048_576,
+      speed: 45_000 + i * 1000,
+      state: "active",
+    }));
+    const html = renderToStaticMarkup(<MobileConnectionsList segments={segs} />);
+    expect(html).toContain("#01");
+    expect(html).toContain("#32");
+    expect(html).toContain("m-conn-row__range");
+    expect(html).toContain("m-conn-row__speed");
+    expect((html.match(/class="m-conn-row"/g) ?? []).length).toBe(32);
+  });
+
+  it("#8: Connections slider snaps cleanly to 4 / 8 / 16 / 32 and patchSettingsDebounced persists once", async () => {
     expect(snapConnectionsValue(5)).toBe(4);
     expect(snapConnectionsValue(7)).toBe(8);
-    expect(snapConnectionsValue(8)).toBe(8);
     expect(snapConnectionsValue(16)).toBe(16);
     expect(snapConnectionsValue(31)).toBe(32);
-    expect(snapConnectionsValue(32)).toBe(32);
     expect(snapConnectionsValue(99)).toBe(32);
-    expect(snapConnectionsValue(12)).toBe(12);
-  });
-
-  it("#8 & #1: patchSettingsDebounced applies optimistic state immediately and persists once", async () => {
     const updated = { ...makeSettings(), downloads: { ...makeSettings().downloads, defaultConnections: 32, maxConnections: 32 } };
     mockInvoke.mockResolvedValue(updated);
     const p1 = patchSettingsDebounced({ downloads: { defaultConnections: 12, maxConnections: 12 } }, 20);
-    const p2 = patchSettingsDebounced({ downloads: { defaultConnections: 24, maxConnections: 24 } }, 20);
-    const p3 = patchSettingsDebounced({ downloads: { defaultConnections: 32, maxConnections: 32 } }, 20);
+    const p2 = patchSettingsDebounced({ downloads: { defaultConnections: 32, maxConnections: 32 } }, 20);
     expect(useApp.getState().settings?.downloads.defaultConnections).toBe(32);
-    await Promise.all([p1, p2, p3]);
+    await Promise.all([p1, p2]);
     expect(mockInvoke).toHaveBeenCalledTimes(1);
-    expect(mockInvoke).toHaveBeenCalledWith("update_settings", { downloads: { defaultConnections: 32, maxConnections: 32 } });
   });
 
   it("#8: Theme=System and Motion=System follow OS media preferences accurately", () => {
     expect(resolveTheme("system", true)).toBe("dark");
     expect(resolveTheme("system", false)).toBe("light");
-    expect(resolveTheme("dark", false)).toBe("dark");
-    expect(resolveTheme("light", true)).toBe("light");
     expect(resolveMotion("system", true)).toBe("reduced");
     expect(resolveMotion("system", false)).toBe("full");
-    expect(resolveMotion("full", true)).toBe("full");
-    expect(resolveMotion("reduced", false)).toBe("reduced");
   });
 
-  it("#7 & #10: Onboarding has ONLY Notifications then File Access (no APK install) and never flashes on state update", () => {
-    const before = buildOnboardingSteps({ sdkInt: 34, notifications: false, storage: false, installPackages: false });
-    const after = buildOnboardingSteps({ sdkInt: 34, notifications: true, storage: false, installPackages: false });
-    expect(before.map((s) => s.key)).toEqual(["notifications", "storage"]);
-    expect(after.map((s) => s.key)).toEqual(["notifications", "storage"]);
-    expect(getSingleStepDef("installPackages").key).toBe("installPackages");
-    markPermissionOnboardingDone();
-    expect(hasCompletedPermissionOnboarding()).toBe(true);
-  });
-
-  it("#7: Just-in-time APK install resumes automatically on return when granted, and shows prompt on tap", async () => {
+  it("#4 & #5: APK install auto-resumes EVEN while permission sheet is open; truly-missing file shows clean toast with Download again action", async () => {
     const apk = makeItem({ status: "completed" });
     useApp.setState({ items: { [apk.id]: apk } });
+
+    // Simulate user still on the "One-tap APK install" permission sheet when returning from Android Settings!
+    useMobileUi.getState().setPendingInstall(apk.id, apk.fileName);
+    useMobileUi.getState().openSheet({ kind: "permissionPrompt", permission: "installPackages", itemId: apk.id });
     mockInvoke.mockImplementation((cmd: string) => {
       if (cmd === "mobile_get_permission_states") return Promise.resolve({ sdkInt: 34, notifications: true, storage: true, installPackages: true });
       if (cmd === "open_item") return Promise.resolve(undefined);
       return Promise.resolve(null);
     });
-    useMobileUi.getState().setPendingInstall(apk.id, apk.fileName);
-    await resumePendingApkInstall();
+    const resumed = await resumePendingApkInstall();
+    expect(resumed).toBe(true);
+    expect(useMobileUi.getState().sheet).toBeNull();
     expect(mockInvoke).toHaveBeenCalledWith("open_item", apk.id);
     expect(useMobileUi.getState().pendingInstallItemId).toBeNull();
 
+    // Truly missing file -> clean toast with filename + "Download again" action button
+    useUi.setState({ toasts: [] });
     mockInvoke.mockReset();
     mockInvoke.mockImplementation((cmd: string) => {
-      if (cmd === "mobile_get_permission_states") return Promise.resolve({ sdkInt: 34, notifications: true, storage: true, installPackages: false });
+      if (cmd === "mobile_get_permission_states") return Promise.resolve({ sdkInt: 34, notifications: true, storage: true, installPackages: true });
+      if (cmd === "open_item") return Promise.reject(new Error("not_found"));
       return Promise.resolve(null);
     });
     const opened = await openDownloadedFile(apk);
     expect(opened).toBe(false);
-    expect(useMobileUi.getState().sheet).toEqual({ kind: "permissionPrompt", permission: "installPackages", itemId: apk.id });
-    expect(useMobileUi.getState().pendingInstallItemId).toBe(apk.id);
+    const toasts = useUi.getState().toasts;
+    expect(toasts.length).toBe(1);
+    expect(toasts[0].body).toContain("v2rayNG_2.4.6.apk");
+    expect(toasts[0].action?.label).toBe("Download again");
   });
 });

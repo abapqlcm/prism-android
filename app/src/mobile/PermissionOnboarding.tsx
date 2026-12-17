@@ -1,8 +1,10 @@
 // Luxury full-screen pre-permission onboarding & just-in-time permission modal.
-// - First-launch onboarding: ONLY 2 steps (1. Notifications, 2. File access). NO APK install step.
-// - APK install permission ("installPackages") is strictly JUST-IN-TIME when tapping Install/Open on an APK.
+// - First-launch onboarding: ONLY Notifications (NO photos/videos media permission, NO APK install).
+//   Download/Rism uses scoped storage / MediaStore (zero permission needed on Android 10+),
+//   and custom folders persist SAF URI grants via OpenDocumentTree.
+// - APK install permission ("installPackages") is strictly JUST-IN-TIME when tapping Open on an APK,
+//   re-checks canRequestPackageInstalls() live on resume/focus, and auto-continues to Package Installer.
 // - Portaled to document.body at z-index 200 covering topbar, tabs, and FAB completely.
-// - Frozen step list + overlapping GPU transform/opacity cross-slide: ZERO blank frames, ZERO completed-step flash, buttons move with content.
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -42,10 +44,11 @@ interface StepDef {
   secondaryLabel: string;
 }
 
-/** First-launch onboarding steps: Notifications first, File access second. NEVER APK install. */
+/**
+ * First-launch onboarding steps: ONLY Notifications.
+ * NEVER requests photos/videos media permissions (Download/Rism uses scoped MediaStore) and NEVER APK install.
+ */
 export function buildOnboardingSteps(_states?: AndroidPermissionStates | null): StepDef[] {
-  // Always keep the canonical 2-step order frozen during onboarding so granting step 1
-  // never mutates step indices or flashes the completed step.
   return [
     {
       key: "notifications",
@@ -55,18 +58,10 @@ export function buildOnboardingSteps(_states?: AndroidPermissionStates | null): 
       allowLabel: t("Allow"),
       secondaryLabel: t("Not now"),
     },
-    {
-      key: "storage",
-      headline: t("Save to Download/Rism"),
-      benefit: t("Keep every file neatly sorted in Download/Rism so any file manager can see it."),
-      badge: t("Files"),
-      allowLabel: t("Allow"),
-      secondaryLabel: t("Not now"),
-    },
   ];
 }
 
-/** Single-step contextual pre-permission definition for just-in-time prompts (e.g. APK install). */
+/** Single-step contextual pre-permission definition for just-in-time prompts (APK install / Notifications). */
 export function getSingleStepDef(key: PermissionKey): StepDef {
   if (key === "installPackages") {
     return {
@@ -215,16 +210,17 @@ export function PermissionOnboarding({
   const motionPref = useApp((s) => s.settings?.appearance.motion);
   const reduced = motionPref ? isReducedMotion(resolveMotion(motionPref)) : false;
 
-  // Freeze step list for the entire open session so granting step 1 never shifts indices or flashes.
   const [steps, setSteps] = useState<StepDef[]>(() =>
     singlePermission ? [getSingleStepDef(singlePermission)] : buildOnboardingSteps(states),
   );
   const [stepIdx, setStepIdx] = useState(0);
   const [direction, setDirection] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [returnedUngranted, setReturnedUngranted] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    setReturnedUngranted(false);
     if (singlePermission) {
       setSteps([getSingleStepDef(singlePermission)]);
       setStepIdx(0);
@@ -235,8 +231,46 @@ export function PermissionOnboarding({
     }
     setDirection(1);
     setBusy(false);
-    // Intentionally snapshot only when `open` or mode changes — never mid-flow when `states` refreshes.
   }, [open, initialStep, singlePermission]);
+
+  // Live re-check on resume / window focus: when returning from Android "Install unknown apps" settings,
+  // automatically detect grant and continue immediately into Package Installer (never get stuck on Allow).
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    let sawLeave = false;
+    const checkLive = async (fromBlur: boolean) => {
+      if (!alive) return;
+      const st = await api.mobileGetPermissionStates().catch(() => null);
+      if (!alive || !st) return;
+      const currentKey = steps[stepIdx]?.key;
+      if (!currentKey) return;
+      const isGranted =
+        currentKey === "installPackages"
+          ? !!st.installPackages
+          : currentKey === "notifications"
+            ? !!st.notifications
+            : !!st.storage;
+      if (isGranted && (fromBlur || sawLeave || currentKey === "installPackages")) {
+        haptic("success");
+        onComplete(currentKey, true);
+      } else if (fromBlur && currentKey === "installPackages" && !st.installPackages) {
+        setReturnedUngranted(true);
+      }
+    };
+    const onBlur = () => { sawLeave = true; };
+    const onResume = () => { void checkLive(false); };
+    const onFocus = () => { void checkLive(false); };
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("rism:resume", onResume);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      alive = false;
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("rism:resume", onResume);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [open, steps, stepIdx, onComplete]);
 
   const activeStep = steps[stepIdx] ?? steps[0];
   const isLast = stepIdx + 1 >= steps.length;
@@ -258,7 +292,22 @@ export function PermissionOnboarding({
 
   const handleAllow = async () => {
     if (busy) return;
+    // Re-check live permission state first (handles case where user already granted in Android Settings)
+    const pre = await api.mobileGetPermissionStates().catch(() => null);
+    if (pre) {
+      const already =
+        activeStep.key === "installPackages"
+          ? !!pre.installPackages
+          : activeStep.key === "notifications"
+            ? !!pre.notifications
+            : !!pre.storage;
+      if (already) {
+        advance(activeStep.key, true);
+        return;
+      }
+    }
     setBusy(true);
+    setReturnedUngranted(false);
     haptic("light");
     let granted = false;
     try {
@@ -320,7 +369,6 @@ export function PermissionOnboarding({
             )}
           </div>
 
-          {/* Overlapping stage: outgoing & incoming cards cross-slide with buttons inside — ZERO blank frames */}
           <div className="m-onb__stage-wrap">
             <AnimatePresence initial={false} custom={direction}>
               <motion.div
@@ -337,6 +385,9 @@ export function PermissionOnboarding({
                   <span className="m-onb__chip">{activeStep.badge}</span>
                   <h2 className="m-onb__title">{activeStep.headline}</h2>
                   <p className="m-onb__desc">{activeStep.benefit}</p>
+                  {returnedUngranted && activeStep.key === "installPackages" ? (
+                    <span className="m-onb__hint">{t("Settings")}</span>
+                  ) : null}
                 </div>
 
                 <div className="m-onb__actions">

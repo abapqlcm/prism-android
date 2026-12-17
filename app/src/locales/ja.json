@@ -912,7 +912,6 @@
   "{count} in progress": {
     "other": "{count} 件進行中"
   },
-  "Nothing downloading — open Rism": "ダウンロードなし · Rism を開く",
   "{time} left": "残り {time}",
   "Couldn’t read the torrent": "トレントを読み込めませんでした",
   "Reading metadata…": "メタデータを読み込み中…",
@@ -1324,9 +1323,14 @@
   "Stay in the loop": "進捗を見逃さない",
   "Live progress in your notification shade and know the moment your download finishes.": "通知シェードで進行状況を表示し、完了した瞬間にお知らせします。",
   "Save to Download/Rism": "Download/Rism に保存",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "あらゆるファイルマネージャーから見られるよう Download/Rism に自動整理します。",
   "One-tap APK install": "ワンタップで APK をインストール",
   "Open downloaded APK files directly in the Android installer with a single tap.": "ダウンロードした APK をそのまま Android インストーラーで開けます。",
   "Download complete: {name}": "ダウンロード完了: {name}",
-  "Already in your downloads": "すでにダウンロード一覧にあります"
+  "Already in your downloads": "すでにダウンロード一覧にあります",
+  "No active downloads": "アクティブなダウンロードはありません",
+  "No completed downloads yet": "完了したダウンロードはまだありません",
+  "No paused downloads": "一時停止中のダウンロードはありません",
+  "Paused downloads appear here.": "一時停止したダウンロードがここに表示されます。",
+  "No failed downloads": "失敗したダウンロードはありません",
+  "Failed downloads appear here.": "失敗したダウンロードがここに表示されます。"
 }

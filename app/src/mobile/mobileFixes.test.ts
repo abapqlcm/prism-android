@@ -9,12 +9,15 @@ const read = (rel: string) => process.getBuiltinModule("node:fs").readFileSync(n
 const SOURCES = import.meta.glob(
   [
     "./AddUrlSheet.tsx",
+    "./BottomSheet.tsx",
     "./DownloadCard.tsx",
+    "./DownloadsPage.tsx",
     "./FolderSheet.tsx",
     "./ItemDetailsSheet.tsx",
     "./MobileApp.tsx",
     "./PermissionOnboarding.tsx",
     "./SettingsPage.tsx",
+    "./SwipeableCard.tsx",
     "./openFile.ts",
     "../lib/win.ts",
   ],
@@ -42,7 +45,7 @@ const baseItem = (overrides: Partial<DownloadItem> = {}): DownloadItem => ({
   ...overrides,
 });
 
-describe("Rism Android Phase 2 & Phase 3 regression guards", () => {
+describe("Rism Android bugfix4 + crash/perm regression guards", () => {
   it("switches progress bar from indeterminate to determinate once size is known", () => {
     const item = baseItem({ size: null, downloaded: 0 });
     const connecting: Progress = { id: item.id, status: "connecting", downloaded: 0, size: null, speed: 0, connections: 0 };
@@ -57,7 +60,6 @@ describe("Rism Android Phase 2 & Phase 3 regression guards", () => {
     expect(css).toContain("@keyframes m-indeterminate");
     expect(css).toMatch(/m-indeterminate[^{]*\{[^}]*translate3d\(-110%, 0, 0\)/);
     expect(css).not.toContain(".m-bar__fill::after");
-    // Android WebView 60fps rule: zero backdrop-filter, filter: blur, or drop-shadow rules
     const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(stripped).not.toContain("backdrop-filter");
     expect(stripped).not.toMatch(/filter:\s*blur\(/);
@@ -66,29 +68,48 @@ describe("Rism Android Phase 2 & Phase 3 regression guards", () => {
     expect(src("PermissionOnboarding.tsx")).not.toContain('mode="wait"');
   });
 
-  it("declares foreground dataSync service and scoped Android 13+ permissions without legacy MANAGE_EXTERNAL_STORAGE", () => {
+  it("#13 & #14: crash-safe Android foreground service (IMMUTABLE PendingIntent), direct completion notify, stopService, and crash hooks", () => {
+    const kt = read("../../src-tauri/gen/android/app/src/main/java/app/rism/manager/MainActivity.kt");
+    expect(kt).toContain("PendingIntent.FLAG_IMMUTABLE");
+    expect(kt).toContain("PendingIntent.getForegroundService");
+    expect(kt).toContain("postCompletionNotification(ctx, payloadJson)");
+    expect(kt).toContain("ctx.stopService(Intent(ctx, RismDownloadService::class.java))");
+    expect(kt).toContain("installCrashLogger()");
+    expect(kt).toContain("rism-crash.log");
+    const modRs = read("../../src-tauri/src/mobile/mod.rs");
+    expect(modRs).toContain("install_crash_logger");
+    expect(modRs).toContain("fg_service_lock");
+    expect(modRs).toContain("RISM_PANIC");
+  });
+
+  it("#1: declares ZERO media/legacy-all-files permissions in AndroidManifest and NEVER asks photos/videos in MainActivity", () => {
     const manifest = read("../../src-tauri/gen/android/app/src/main/AndroidManifest.xml");
     expect(manifest).toContain("android.permission.POST_NOTIFICATIONS");
     expect(manifest).toContain("android.permission.FOREGROUND_SERVICE");
     expect(manifest).toContain("android.permission.FOREGROUND_SERVICE_DATA_SYNC");
     expect(manifest).toContain("android.permission.REQUEST_INSTALL_PACKAGES");
-    expect(manifest).toContain("android.permission.READ_MEDIA_IMAGES");
-    expect(manifest).toContain("android.permission.READ_MEDIA_VIDEO");
-    expect(manifest).toContain("android.permission.READ_MEDIA_AUDIO");
+    expect(manifest).not.toContain("READ_MEDIA_IMAGES");
+    expect(manifest).not.toContain("READ_MEDIA_VIDEO");
+    expect(manifest).not.toContain("READ_MEDIA_AUDIO");
     expect(manifest).not.toContain("MANAGE_EXTERNAL_STORAGE");
     expect(manifest).toContain('android:foregroundServiceType="dataSync"');
     expect(manifest).toContain('android:windowSoftInputMode="adjustResize"');
-    expect(manifest).toContain(".RismDownloadService");
+    const kt = read("../../src-tauri/gen/android/app/src/main/java/app/rism/manager/MainActivity.kt");
+    expect(kt).not.toContain("READ_MEDIA_IMAGES");
+    expect(kt).not.toContain("READ_MEDIA_VIDEO");
+    expect(kt).not.toContain("READ_MEDIA_AUDIO");
+    expect(kt).toContain("takePersistableUriPermission");
   });
 
-  it("opens files via FileProvider JNI bridge and opens folders via DocumentsUI/SAF (never FileProvider directory)", () => {
+  it("#5 & #6: opens APKs directly via ACTION_INSTALL_PACKAGE + FileProvider (no chooser), opens folders via DocumentsUI/SAF", () => {
     const cmds = read("../../src-tauri/src/mobile/commands.rs");
     expect(cmds).not.toContain("app.opener().open_path");
     expect(cmds).toContain("android_jni::open_file");
     expect(cmds).toContain("android_jni::open_folder");
     expect(cmds).toContain("android_jni::pick_download_folder");
-    expect(cmds).toContain("application/vnd.android.package-archive");
     const kt = read("../../src-tauri/gen/android/app/src/main/java/app/rism/manager/MainActivity.kt");
+    expect(kt).toContain("Intent.ACTION_INSTALL_PACKAGE");
+    expect(kt).toContain("installIntent.setPackage(resolved.activityInfo.packageName)");
     const openFolderBody = kt.slice(kt.indexOf("fun openFolder("), kt.indexOf("private fun buildDocumentsUiUri("));
     expect(openFolderBody).not.toContain("FileProvider.getUriForFile");
     expect(openFolderBody).toContain("vnd.android.document/directory");
@@ -101,7 +122,7 @@ describe("Rism Android Phase 2 & Phase 3 regression guards", () => {
     expect(sanitized).toBe("Could not open the file");
   });
 
-    it("unifies on canonical /storage/emulated/0/Download/Rism and provides 1-32 connections slider + presets", () => {
+  it("#7 & #8: unifies on /storage/emulated/0/Download/Rism, 1-32 connections slider+presets, clean 32-conn Details table, deduped Settings", () => {
     const kt = read("../../src-tauri/gen/android/app/src/main/java/app/rism/manager/MainActivity.kt");
     expect(kt).toContain("Environment.DIRECTORY_DOWNLOADS");
     expect(kt).toContain("MediaStore.Downloads.RELATIVE_PATH");
@@ -111,41 +132,38 @@ describe("Rism Android Phase 2 & Phase 3 regression guards", () => {
     expect(settings).toContain("const CONN_PRESETS = [4, 8, 16, 32]");
     expect(settings).toContain('type="range"');
     expect(settings).toContain("patchSettingsDebounced");
+    // Download folder appears only ONCE in Settings (deduped!)
+    expect(settings.match(/title=\{t\("Download folder"\)\}/g)?.length).toBe(1);
+    // Clean mobile connections table (all 32 rows, not desktop .lane)
+    const details = src("ItemDetailsSheet.tsx");
+    expect(details).toContain("MobileConnectionsList");
+    expect(details).toContain("m-conn-table");
+    expect(details).not.toContain("ConnectionLanes");
+    // Portaled BottomSheet prevents ghosting
+    expect(src("BottomSheet.tsx")).toContain("createPortal");
   });
 
-  it("shows 2-step full-screen luxury onboarding (Notifications + File access ONLY, no APK install step)", () => {
-    const onb = src("PermissionOnboarding.tsx");
-    expect(onb).toContain('t("Allow")');
-    expect(onb).toContain('t("Not now")');
-    expect(onb).toContain("createPortal");
-    expect(onb).toContain("mobileRequestAndroidPermission");
-    expect(onb).toContain("m-onb__slide");
-    // Onboarding builder must only include notifications and storage (APK is just-in-time only)
-    const builderBody = onb.slice(onb.indexOf("export function buildOnboardingSteps"), onb.indexOf("export function getSingleStepDef"));
-    expect(builderBody).toContain('"notifications"');
-    expect(builderBody).toContain('"storage"');
-    expect(builderBody).not.toContain('"installPackages"');
-  });
-
-  it("warns on duplicate URLs with Open/Download again and keeps a single File name input in AddUrlSheet", () => {
-    const addUrl = src("AddUrlSheet.tsx");
-    expect(addUrl).toContain("m-input-row");
-    expect(addUrl).toContain("m-dup-card");
-    expect(addUrl).toContain("Already in your downloads");
-    expect(addUrl).toContain("m-share-card--compact");
-    expect(addUrl).toContain("syncAddedItemToStore");
-    expect(addUrl).not.toContain("m-probe-slot");
-    expect(src("win.ts")).toMatch(/export async function readClipboardText[\s\S]*if \(inTauri\)[\s\S]*clipboard_read/);
-  });
-
-  it("shows completion toast with Open action, direct card actions, and branded cold-start splash", () => {
+  it("#3 & #11: compact cards with swipe-only slabs (none at rest), NO Trash anywhere, branded logo cold-start splash", () => {
+    const swipe = src("SwipeableCard.tsx");
+    expect(swipe).toContain("revealed ? (");
     const app = src("MobileApp.tsx");
     expect(app).toContain("Download complete: {name}");
     expect(app).toContain("m-boot-splash");
-    expect(app).toContain('hidden={tab !== "downloads"}');
-    expect(app).toContain('hidden={tab !== "settings"}');
+    expect(app).not.toContain("openTrash");
+    expect(app).not.toContain("emptyTrash");
+    const splashBg = read("../../src-tauri/gen/android/app/src/main/res/drawable/splash_background.xml");
+    expect(splashBg).toContain("@mipmap/ic_launcher");
     const card = src("DownloadCard.tsx");
-    expect(card).toContain("m-card__cta--delete");
     expect(card).toContain("CompletionCheck");
+  });
+
+  it("#12: warns on duplicate URLs with Open/Download again and offers Overwrite/Rename conflict choice", () => {
+    const addUrl = src("AddUrlSheet.tsx");
+    expect(addUrl).toContain("m-dup-card");
+    expect(addUrl).toContain("Already in your downloads");
+    expect(addUrl).toContain("syncAddedItemToStore");
+    expect(addUrl).toContain('t("Overwrite")');
+    expect(addUrl).toContain('t("Rename")');
+    expect(src("win.ts")).toMatch(/export async function readClipboardText[\s\S]*if \(inTauri\)[\s\S]*clipboard_read/);
   });
 });

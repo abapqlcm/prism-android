@@ -1,6 +1,7 @@
-// Statistics sheet and Delete confirmation modal dialog.
+// Statistics sheet and explicit Delete confirmation modal dialog (no Trash).
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Icon } from "../design/icons";
 import { api } from "../lib/api";
@@ -51,7 +52,7 @@ export function StatsSheet({ open, onClose }: { open: boolean; onClose: () => vo
             </div>
             <div style={{ textAlign: "end" }}>
               <div className="m-stats-hero__num m-tnum">{t("{count} files", { count: stats.total.files })}</div>
-              <div className="m-stats-hero__lbl">{t("Completed")}</div>
+              <div className="m-stats-hero__lbl">{t("Finished")}</div>
             </div>
           </div>
 
@@ -106,85 +107,69 @@ export function ConfirmDeleteDialog() {
   const sheet = useMobileUi((s) => s.sheet);
   const closeSheet = useMobileUi((s) => s.closeSheet);
   const items = useApp((s) => s.items);
-  const settings = useApp((s) => s.settings);
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const open = sheet?.kind === "confirmDelete";
   const ids = open ? sheet.ids : [];
-  const trash = open ? sheet.trash : false;
+
+  const close = () => {
+    closeSheet();
+    setDeleteFiles(false);
+  };
 
   const confirm = async () => {
     setBusy(true);
     try {
-      const permanent = trash || !(settings?.general.useTrash ?? true);
-      const res = await attempt(api.deleteItems(ids, deleteFiles, permanent), t("Could not delete"));
-      if (res !== undefined) {
-        closeSheet();
-        setDeleteFiles(false);
-      }
+      const res = await attempt(api.deleteItems(ids, deleteFiles, true), t("Could not delete"));
+      if (res !== undefined) close();
     } finally {
       setBusy(false);
     }
   };
 
   const firstName = ids.length === 1 ? items[ids[0]]?.fileName : undefined;
-  const title = trash || !settings?.general.useTrash ? t("Delete permanently?") : t("Move to trash?");
+  const title = t("Delete");
   const body =
     ids.length === 1 && firstName
-      ? trash || !settings?.general.useTrash
-        ? `“${firstName}” — ${t("Delete permanently?")}`
-        : t("“{name}” will move to the trash. You can restore it from there.", { name: firstName })
-      : trash || !settings?.general.useTrash
-        ? t("{count} downloads and their files will be deleted. The files can't be restored.", { count: ids.length })
-        : t("{count} downloads will move to the trash. You can restore it from there.", { count: ids.length });
+      ? `“${firstName}” — ${t("Remove completed from the list")}`
+      : t("{count} downloads will be removed from the list.", { count: ids.length });
 
-  return (
+  const dialog = (
     <AnimatePresence>
       {open ? (
         <motion.div
+          key="m-confirm-delete-scrim"
           className="m-dialog-scrim"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
           onClick={(e) => {
-            if (e.target === e.currentTarget && !busy) {
-              closeSheet();
-              setDeleteFiles(false);
-            }
+            if (e.target === e.currentTarget && !busy) close();
           }}
         >
           <motion.div
             className="m-dialog"
             role="alertdialog"
             aria-modal="true"
-            initial={{ scale: 0.92, opacity: 0 }}
+            initial={{ scale: 0.94, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.92, opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ scale: 0.94, opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           >
             <div className="m-dialog__title">{title}</div>
             <div className="m-dialog__text">{body}</div>
-            {!trash ? (
-              <div className="m-group">
-                <div className="m-row" onClick={() => setDeleteFiles((v) => !v)}>
-                  <span className="m-row__body">
-                    <span className="m-row__title">{t("Delete with files")}</span>
-                  </span>
-                  <MobileSwitch checked={deleteFiles} ariaLabel={t("Delete with files")} onChange={setDeleteFiles} />
-                </div>
+            <div className="m-group">
+              <div className="m-row" onClick={() => setDeleteFiles((v) => !v)}>
+                <span className="m-row__body">
+                  <span className="m-row__title">{t("Delete with files")}</span>
+                </span>
+                <MobileSwitch checked={deleteFiles} ariaLabel={t("Delete with files")} onChange={setDeleteFiles} />
               </div>
-            ) : null}
+            </div>
             <div className="m-dialog__actions">
-              <button
-                type="button"
-                className="m-btn"
-                disabled={busy}
-                onClick={() => {
-                  closeSheet();
-                  setDeleteFiles(false);
-                }}
-              >
+              <button type="button" className="m-btn" disabled={busy} onClick={close}>
                 {t("Cancel")}
               </button>
               <button
@@ -193,7 +178,7 @@ export function ConfirmDeleteDialog() {
                 disabled={busy}
                 onClick={() => void confirm()}
               >
-                {trash ? t("Delete") : t("Move to trash")}
+                {t("Delete")}
               </button>
             </div>
           </motion.div>
@@ -201,4 +186,7 @@ export function ConfirmDeleteDialog() {
       ) : null}
     </AnimatePresence>
   );
+
+  if (typeof document === "undefined") return dialog;
+  return createPortal(dialog, document.body);
 }

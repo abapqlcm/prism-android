@@ -25,7 +25,6 @@ import { openDownloadedFile, resumePendingApkInstall } from "./openFile";
 import {
   hasCompletedPermissionOnboarding,
   PermissionOnboarding,
-  type PermissionKey,
 } from "./PermissionOnboarding";
 import { QueuesPage } from "./QueuesPage";
 import { SettingsPage } from "./SettingsPage";
@@ -51,7 +50,6 @@ export function MobileApp() {
 
   const tab = useMobileUi((s) => s.tab);
   const setTab = useMobileUi((s) => s.setTab);
-  const filterTrash = useMobileUi((s) => s.filterTrash);
   const filterLabel = useMobileUi((s) => s.filterLabel);
   const clearDrillDown = useMobileUi((s) => s.clearDrillDown);
   const searchOpen = useMobileUi((s) => s.searchOpen);
@@ -68,15 +66,10 @@ export function MobileApp() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const seenCompletedRef = useRef<Set<string>>(new Set());
   const showOnboardingRef = useRef(false);
-  const sheetKindRef = useRef<string | null>(null);
 
   useEffect(() => {
     showOnboardingRef.current = showOnboarding;
   }, [showOnboarding]);
-
-  useEffect(() => {
-    sheetKindRef.current = sheet?.kind ?? null;
-  }, [sheet]);
 
   const refreshPermissions = useCallback(async () => {
     const st = await api.mobileGetPermissionStates().catch(() => null);
@@ -102,7 +95,7 @@ export function MobileApp() {
     void refreshPermissions().then((st) => {
       if (!alive) return;
       const done = hasCompletedPermissionOnboarding();
-      const needsOnb = !done && (!st || !st.notifications || !st.storage);
+      const needsOnb = !done && (!st || !st.notifications);
       if (needsOnb) {
         setShowOnboarding(true);
       }
@@ -110,8 +103,8 @@ export function MobileApp() {
     const onResume = () => {
       void refreshPermissions().then(() => {
         if (!alive) return;
-        // Auto-resume APK install if user returned from Android "Install unknown apps" settings
-        if (!showOnboardingRef.current && sheetKindRef.current !== "permissionPrompt") {
+        // Always re-check canRequestPackageInstalls() on resume — even if the permission sheet is still open!
+        if (!showOnboardingRef.current) {
           void resumePendingApkInstall();
         }
       });
@@ -271,7 +264,7 @@ export function MobileApp() {
   }, [refreshPermissions]);
 
   const handleMenuAction = useCallback(
-    (action: "resumeAll" | "pauseAll" | "removeCompleted" | "emptyTrash") => {
+    (action: "resumeAll" | "pauseAll" | "removeCompleted") => {
       setMenuOpen(false);
       haptic("light");
       if (action === "resumeAll") {
@@ -280,8 +273,6 @@ export function MobileApp() {
         void attempt(api.pauseAll(), t("Could not stop downloads"));
       } else if (action === "removeCompleted") {
         void attempt(api.removeCompleted(), t("Could not remove completed downloads"));
-      } else if (action === "emptyTrash") {
-        void attempt(api.emptyTrash(), t("Could not empty the trash"));
       }
     },
     [],
@@ -296,9 +287,7 @@ export function MobileApp() {
 
   const headerTitle =
     tab === "downloads"
-      ? filterTrash
-        ? t("Trash")
-        : filterLabel || "Rism"
+      ? filterLabel || "Rism"
       : tab === "queues"
         ? t("Queues")
         : tab === "categories"
@@ -351,7 +340,7 @@ export function MobileApp() {
           <MobileTopBar
             title={headerTitle}
             subtitle={headerSub}
-            showBack={tab === "downloads" && (filterTrash || !!filterLabel)}
+            showBack={tab === "downloads" && !!filterLabel}
             onBack={clearDrillDown}
             totalSpeed={totalSpeed}
             activeCount={c.active}
@@ -555,28 +544,7 @@ export function MobileApp() {
                         <Icon name="delete-completed" size={18} />
                         <span>{t("Remove completed from the list")}</span>
                       </button>
-                      <div className="m-menu__sep" />
-                      <button
-                        type="button"
-                        className="m-menu__item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          useMobileUi.getState().openTrash();
-                        }}
-                      >
-                        <Icon name="trash" size={18} />
-                        <span>{t("Trash")}{c.trash > 0 ? ` (${c.trash})` : ""}</span>
-                      </button>
-                      {c.trash > 0 ? (
-                        <button
-                          type="button"
-                          className="m-menu__item m-menu__item--danger"
-                          onClick={() => handleMenuAction("emptyTrash")}
-                        >
-                          <Icon name="delete" size={18} />
-                          <span>{t("Empty trash")}</span>
-                        </button>
-                      ) : null}
+
                     </>
                   ) : (
                     <>
@@ -644,9 +612,11 @@ export function MobileApp() {
             setPendingShareUrl(undefined);
             closeSheet();
           }}
-          onAdded={() => {
+          onAdded={(itemId) => {
             setTab("downloads");
             clearDrillDown();
+            useMobileUi.getState().setFilterStatus("all");
+            if (itemId) useMobileUi.getState().setLastAddedId(itemId);
           }}
         />
         <BatchSheet open={sheet?.kind === "batch"} onClose={closeSheet} onAdded={() => setTab("downloads")} />
@@ -690,17 +660,21 @@ export function MobileApp() {
           open={sheet?.kind === "permissionPrompt"}
           states={permStates}
           singlePermission={sheet?.kind === "permissionPrompt" ? sheet.permission : undefined}
-          onComplete={(_perm, granted) => {
-            const pendingItem = promptPermItem;
-            const perm: PermissionKey | null = sheet?.kind === "permissionPrompt" ? sheet.permission : null;
+          onComplete={(permDone, granted) => {
+            const pendingId = useMobileUi.getState().pendingInstallItemId;
+            const pendingItem =
+              promptPermItem ?? (pendingId ? itemsMap[pendingId] : undefined);
             closeSheet();
             void refreshPermissions().then((st) => {
-              if (perm === "installPackages" && pendingItem) {
+              if (permDone === "installPackages" && pendingItem) {
                 if (granted || st?.installPackages) {
                   useMobileUi.getState().setPendingInstall(null, null);
                   void openDownloadedFile(pendingItem);
                 } else {
-                  useMobileUi.getState().setPendingInstall(pendingItem.id, pendingItem.fileName || pendingItem.url);
+                  useMobileUi.getState().setPendingInstall(
+                    pendingItem.id,
+                    pendingItem.fileName || pendingItem.url,
+                  );
                 }
               }
             });

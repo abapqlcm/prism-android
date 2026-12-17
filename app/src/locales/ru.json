@@ -966,7 +966,6 @@
     "many": "{count} в процессе",
     "other": "{count} в процессе"
   },
-  "Nothing downloading — open Rism": "Ничего не скачивается — откройте Rism",
   "{time} left": "{time} осталось",
   "Couldn’t read the torrent": "Не удалось прочитать торрент",
   "Reading metadata…": "Чтение метаданных…",
@@ -1396,9 +1395,14 @@
   "Stay in the loop": "Будьте в курсе",
   "Live progress in your notification shade and know the moment your download finishes.": "Ход загрузки в шторке уведомлений и мгновенное уведомление о завершении.",
   "Save to Download/Rism": "Сохранять в Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Аккуратное хранение в Download/Rism — файлы видны в любом файловом менеджере.",
   "One-tap APK install": "Установка APK в одно касание",
   "Open downloaded APK files directly in the Android installer with a single tap.": "Открывайте скачанные APK-файлы сразу в установщике Android одним касанием.",
   "Download complete: {name}": "Загрузка завершена: {name}",
-  "Already in your downloads": "Уже в ваших загрузках"
+  "Already in your downloads": "Уже в ваших загрузках",
+  "No active downloads": "Нет активных загрузок",
+  "No completed downloads yet": "Завершённых загрузок пока нет",
+  "No paused downloads": "Нет приостановленных загрузок",
+  "Paused downloads appear here.": "Приостановленные загрузки отображаются здесь.",
+  "No failed downloads": "Нет неудачных загрузок",
+  "Failed downloads appear here.": "Неудачные загрузки отображаются здесь."
 }

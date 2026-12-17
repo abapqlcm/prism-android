@@ -1,13 +1,13 @@
-// Touch swipeable card: swipe left for Delete, swipe right for Pause/Resume (or Open).
-// Respects vertical scrolling and RTL direction automatically.
+// Touch swipeable card: clean proportional action slabs ONLY revealed while swiped,
+// completely hidden at rest so they never overlap or tint the card.
 
 import { useRef, useState, type ReactNode } from "react";
 import { Icon } from "../design/icons";
 import { t } from "../lib/i18n";
 
-const ACTION_W = 92;
-const TRIGGER_THRESHOLD = 148;
-const LOCK_SLOP = 10;
+const ACTION_W = 78;
+const TRIGGER_THRESHOLD = 136;
+const LOCK_SLOP = 12;
 
 export function SwipeableCard({
   leftLabel,
@@ -21,7 +21,7 @@ export function SwipeableCard({
   children,
 }: {
   leftLabel: string;
-  leftIcon: "delete" | "restore";
+  leftIcon: "delete";
   leftClass: string;
   onLeftAction: () => void;
   rightLabel: string;
@@ -36,38 +36,46 @@ export function SwipeableCard({
   const axis = useRef<"none" | "x" | "y">("none");
 
   const clamp = (v: number) => Math.max(-TRIGGER_THRESHOLD, Math.min(TRIGGER_THRESHOLD, v));
+  const revealed = offset !== 0;
 
   return (
-    <div className="m-swipe-wrap">
-      <div className="m-swipe-bg">
-        <button
-          type="button"
-          className={`m-swipe-act ${rightClass}`}
-          onClick={() => {
-            setOffset(0);
-            onRightAction();
-          }}
-        >
-          <Icon name={rightIcon} size={20} />
-          <span>{rightLabel}</span>
-        </button>
-        <button
-          type="button"
-          className={`m-swipe-act ${leftClass}`}
-          onClick={() => {
-            setOffset(0);
-            onLeftAction();
-          }}
-        >
-          <Icon name={leftIcon} size={20} />
-          <span>{leftLabel}</span>
-        </button>
-      </div>
+    <div className={`m-swipe-wrap${revealed ? " is-swiped" : ""}`}>
+      {revealed ? (
+        <div className="m-swipe-bg" aria-hidden={!revealed}>
+          {offset > 0 ? (
+            <button
+              type="button"
+              className={`m-swipe-act ${rightClass}`}
+              style={{ width: Math.max(ACTION_W, Math.abs(offset)) }}
+              onClick={() => {
+                setOffset(0);
+                onRightAction();
+              }}
+            >
+              <Icon name={rightIcon} size={18} />
+              <span>{rightLabel}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`m-swipe-act ${leftClass}`}
+              style={{ width: Math.max(ACTION_W, Math.abs(offset)), marginInlineStart: "auto" }}
+              onClick={() => {
+                setOffset(0);
+                onLeftAction();
+              }}
+            >
+              <Icon name={leftIcon} size={18} />
+              <span>{leftLabel}</span>
+            </button>
+          )}
+        </div>
+      ) : null}
       <div
         className="m-card-gesture-layer"
         style={{
-          transform: `translateX(${offset}px)`,
-          transition: dragging ? "none" : "transform 260ms var(--m-ease)",
+          transform: offset !== 0 ? `translate3d(${offset}px, 0, 0)` : undefined,
+          transition: dragging ? "none" : "transform 220ms var(--m-ease)",
           touchAction: "pan-y",
           position: "relative",
           zIndex: 1,
@@ -85,7 +93,7 @@ export function SwipeableCard({
           const dx = touch.clientX - start.current.x;
           const dy = touch.clientY - start.current.y;
           if (axis.current === "none") {
-            if (Math.abs(dx) > LOCK_SLOP && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            if (Math.abs(dx) > LOCK_SLOP && Math.abs(dx) > Math.abs(dy) * 1.3) {
               axis.current = "x";
               setDragging(true);
             } else if (Math.abs(dy) > LOCK_SLOP) {
@@ -108,9 +116,9 @@ export function SwipeableCard({
           } else if (finalOffset >= TRIGGER_THRESHOLD * 0.85) {
             setOffset(0);
             onRightAction();
-          } else if (finalOffset <= -ACTION_W * 0.6) {
+          } else if (finalOffset <= -ACTION_W * 0.55) {
             setOffset(-ACTION_W);
-          } else if (finalOffset >= ACTION_W * 0.6) {
+          } else if (finalOffset >= ACTION_W * 0.55) {
             setOffset(ACTION_W);
           } else {
             setOffset(0);
@@ -132,8 +140,8 @@ export function SwipeableCard({
   );
 }
 
-export function swipeLabels(inTrash: boolean, canPause: boolean, isCompleted: boolean) {
-  const leftLabel = inTrash ? t("Delete") : t("Delete");
+export function swipeLabels(canPause: boolean, isCompleted: boolean) {
+  const leftLabel = t("Delete");
   if (isCompleted) {
     return { leftLabel, rightLabel: t("Open"), rightIcon: "open-file" as const };
   }

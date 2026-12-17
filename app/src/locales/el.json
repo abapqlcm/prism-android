@@ -932,7 +932,6 @@
     "one": "Σε εξέλιξη: {count}",
     "other": "Σε εξέλιξη: {count}"
   },
-  "Nothing downloading — open Rism": "Καμία λήψη σε εξέλιξη — άνοιγμα του Rism",
   "{time} left": "Απομένουν {time}",
   "Couldn’t read the torrent": "Η ανάγνωση του torrent απέτυχε",
   "Reading metadata…": "Ανάγνωση μεταδεδομένων…",
@@ -1348,9 +1347,14 @@
   "Stay in the loop": "Μείνετε ενήμεροι",
   "Live progress in your notification shade and know the moment your download finishes.": "Ζωντανή πρόοδος στις ειδοποιήσεις και άμεση ενημέρωση μόλις ολοκληρωθεί η λήψη.",
   "Save to Download/Rism": "Αποθήκευση στο Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Όλα τα αρχεία τακτοποιημένα στο Download/Rism, ορατά από κάθε διαχειριστή αρχείων.",
   "One-tap APK install": "Εγκατάσταση APK με ένα άγγιγμα",
   "Open downloaded APK files directly in the Android installer with a single tap.": "Ανοίξτε τα ληφθέντα APK απευθείας στο πρόγραμμα εγκατάστασης του Android.",
   "Download complete: {name}": "Η λήψη ολοκληρώθηκε: {name}",
-  "Already in your downloads": "Υπάρχει ήδη στις λήψεις σας"
+  "Already in your downloads": "Υπάρχει ήδη στις λήψεις σας",
+  "No active downloads": "Καμία ενεργή λήψη",
+  "No completed downloads yet": "Καμία ολοκληρωμένη λήψη ακόμα",
+  "No paused downloads": "Καμία λήψη σε παύση",
+  "Paused downloads appear here.": "Οι λήψεις σε παύση εμφανίζονται εδώ.",
+  "No failed downloads": "Καμία αποτυχημένη λήψη",
+  "Failed downloads appear here.": "Οι αποτυχημένες λήψεις εμφανίζονται εδώ."
 }

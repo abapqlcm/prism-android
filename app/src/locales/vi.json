@@ -912,7 +912,6 @@
   "{count} in progress": {
     "other": "{count} đang thực hiện"
   },
-  "Nothing downloading — open Rism": "Không có mục nào đang tải — mở Rism",
   "{time} left": "Còn {time}",
   "Couldn’t read the torrent": "Không thể đọc tệp torrent",
   "Reading metadata…": "Đang đọc siêu dữ liệu…",
@@ -1324,9 +1323,14 @@
   "Stay in the loop": "Luôn nắm bắt tiến độ",
   "Live progress in your notification shade and know the moment your download finishes.": "Theo dõi tiến độ trực tiếp trên thanh thông báo và biết ngay khi tải xong.",
   "Save to Download/Rism": "Lưu vào Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "Sắp xếp gọn gàng mọi tệp trong Download/Rism để thấy trong mọi trình quản lý tệp.",
   "One-tap APK install": "Cài đặt APK chỉ với một chạm",
   "Open downloaded APK files directly in the Android installer with a single tap.": "Mở trực tiếp tệp APK đã tải trong trình cài đặt Android chỉ với một chạm.",
   "Download complete: {name}": "Tải xong: {name}",
-  "Already in your downloads": "Đã có trong danh sách tải xuống"
+  "Already in your downloads": "Đã có trong danh sách tải xuống",
+  "No active downloads": "Không có tải xuống đang chạy",
+  "No completed downloads yet": "Chưa có tải xuống hoàn tất",
+  "No paused downloads": "Không có tải xuống tạm dừng",
+  "Paused downloads appear here.": "Các tải xuống tạm dừng sẽ hiện ở đây.",
+  "No failed downloads": "Không có tải xuống thất bại",
+  "Failed downloads appear here.": "Các tải xuống thất bại sẽ hiện ở đây."
 }

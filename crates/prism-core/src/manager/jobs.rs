@@ -371,10 +371,24 @@ pub(crate) fn engine_config(s: &Settings) -> EngineConfig {
     } else {
         s.connection.user_agent.clone()
     };
+    #[cfg(target_os = "android")]
+    let (write_buffer, memory_budget, initial_connections) = (
+        256 * 1024,
+        32 << 20,
+        s.downloads.default_connections.clamp(1, 8),
+    );
+    #[cfg(not(target_os = "android"))]
+    let (write_buffer, memory_budget, initial_connections) = {
+        let d = EngineConfig::default();
+        (d.write_buffer, d.memory_budget, d.initial_connections)
+    };
     EngineConfig {
         user_agent,
         max_connections_cap: s.downloads.max_connections.clamp(1, 32),
         default_connections: s.downloads.default_connections.clamp(1, 32),
+        initial_connections,
+        write_buffer,
+        memory_budget,
         connect_timeout: Duration::from_secs(s.connection.connect_timeout_secs.max(3)),
         read_timeout: Duration::from_secs(s.connection.read_timeout_secs.max(5)),
         max_retries: s.downloads.max_retries.max(1),

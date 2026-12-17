@@ -1,6 +1,6 @@
 // Touch pull-to-refresh container for mobile scroll views.
 
-import { useRef, useState, type ReactNode } from "react";
+import { type RefObject, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Icon } from "../design/icons";
 
@@ -10,13 +10,16 @@ const MAX_PULL = 92;
 export function PullToRefresh({
   onRefresh,
   disabled,
+  scrollRef: externalScrollRef,
   children,
 }: {
   onRefresh: () => Promise<void> | void;
   disabled?: boolean;
+  scrollRef?: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const internalScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = externalScrollRef ?? internalScrollRef;
   const startY = useRef<number | null>(null);
   const [pull, setPull] = useState(0);
   const [refreshing, setRefreshing] = useState(false);

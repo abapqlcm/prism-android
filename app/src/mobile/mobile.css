@@ -482,58 +482,61 @@ button {
 .m-banner__text { flex: 1; font-size: 13px; color: var(--m-text-2); min-width: 0; }
 .m-banner__text strong { color: var(--m-text); font-weight: 650; }
 
-/* ---- Download Card (with Swipe Gestures) --------------------------------- */
+/* ---- Compact Download Card (with proportional swipe gestures) ------------ */
 .m-card-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .m-swipe-wrap {
   position: relative;
-  border-radius: 20px;
+  border-radius: 16px;
   overflow: hidden;
   background: var(--m-bg-elev);
   border: 1px solid var(--m-line);
-  box-shadow: 0 2px 10px -4px rgb(0 0 0 / 0.32);
+}
+.m-swipe-wrap.is-swiped {
+  border-color: var(--m-line-strong);
 }
 
 .m-swipe-bg {
   position: absolute;
   inset: 0;
   display: flex;
-  justify-content: space-between;
   align-items: stretch;
   z-index: 0;
 }
 
 .m-swipe-act {
-  width: 92px;
+  width: 78px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  font-size: 12px;
+  gap: 3px;
+  font-size: 11px;
   font-weight: 700;
   color: #ffffff;
-  transition: filter 120ms;
+  flex-shrink: 0;
 }
-.m-swipe-act:active { filter: brightness(1.15); }
-.m-swipe-act--delete { background: linear-gradient(135deg, #e5484d, #c53030); }
-.m-swipe-act--pause { background: linear-gradient(135deg, #e5a024, #c77d0a); }
-.m-swipe-act--resume { background: linear-gradient(135deg, #18a86b, #0e8a56); }
+.m-swipe-act--delete { background: linear-gradient(135deg, #d93c42, #b8282d); }
+.m-swipe-act--pause { background: linear-gradient(135deg, #d48e1a, #b07108); }
+.m-swipe-act--resume { background: linear-gradient(135deg, #169460, #0d784c); }
 .m-swipe-act--open { background: linear-gradient(135deg, #6958f0, #4d3dd4); }
 
 .m-card {
   position: relative;
   z-index: 1;
   background: var(--m-surface);
-  padding: 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
-  border-radius: 19px;
+  gap: 7px;
+  border-radius: 15px;
+}
+.m-card--highlight {
+  box-shadow: inset 0 0 0 1.5px rgb(var(--m-accent-rgb) / 0.7);
 }
 .m-card--active {
   border-inline-start: 3px solid var(--m-accent);
@@ -551,14 +554,14 @@ button {
 
 .m-card__head {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 10px;
 }
 
 .m-card__tile {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -572,9 +575,9 @@ button {
   background-position: center;
 }
 .m-card__tile--sm {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
 }
 
 .m-card__meta {
@@ -582,23 +585,25 @@ button {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .m-card__name {
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 650;
-  line-height: 1.3;
+  line-height: 1.28;
   color: var(--m-text);
 }
 
 .m-card__sub {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--m-text-3);
+  min-width: 0;
+  overflow: hidden;
 }
 
 .m-status-chip {
@@ -618,21 +623,21 @@ button {
 .m-status-chip--failed { background: rgb(var(--m-danger-rgb) / 0.16); color: var(--m-danger); }
 
 .m-card__cta {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   background: var(--m-surface-2);
   color: var(--m-text);
-  transition: transform 140ms var(--m-spring), background 160ms;
+  transition: transform 120ms var(--m-ease), background 140ms;
 }
 .m-card__actions {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 .m-card__cta:active { transform: scale(0.86); }
@@ -647,11 +652,11 @@ button {
 .m-prog-row {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
 }
 .m-bar {
   position: relative;
-  height: 6px;
+  height: 5px;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.09);
   overflow: hidden;
@@ -848,10 +853,11 @@ button {
 .m-menu__sep { height: 1px; background: var(--m-line); margin: 4px 8px; }
 
 /* ---- Bottom Sheet & Modal ------------------------------------------------ */
+/* Portaled BottomSheet scrim (isolated from tab transforms — zero ghosting) */
 .m-sheet-scrim {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 200;
   background: rgb(3 4 10 / 0.68);
   display: flex;
   align-items: flex-end;
@@ -1035,9 +1041,9 @@ button {
   background: linear-gradient(135deg, rgb(61 214 140 / 0.08) 0%, var(--m-surface) 52%);
 }
 .m-card__done-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1493,6 +1499,55 @@ button {
   color: var(--m-accent);
 }
 .m-settings-list { contain: layout style; }
+.m-settings-list .m-group { contain: content; }
+
+/* ---- Clean Mobile Connections Table (1..32 rows, zero run-together text) -- */
+.m-conn-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-inline-end: 2px;
+}
+.m-conn-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 48px 66px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--m-text-2);
+  padding: 3px 0;
+}
+.m-conn-row__id {
+  font-weight: 700;
+  font-size: 11px;
+}
+.m-conn-row__range {
+  color: var(--m-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.m-conn-row__bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  overflow: hidden;
+}
+.m-conn-row__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+.m-conn-row__speed {
+  text-align: end;
+  font-weight: 650;
+  color: var(--m-text);
+  white-space: nowrap;
+}
 
 /* ---- Settings Groups & Rows ---------------------------------------------- */
 .m-section { display: flex; flex-direction: column; gap: 8px; }

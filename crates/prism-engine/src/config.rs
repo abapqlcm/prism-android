@@ -59,7 +59,7 @@ impl Default for EngineConfig {
             max_connections_cap: 32,
             default_connections: 8,
             initial_connections: 4,
-            min_split_size: 1 << 20,
+            min_split_size: 512 << 10,
             min_request_size: 4 << 20,
             max_request_size: 16 << 20,
             write_buffer: 1 << 20,

@@ -517,34 +517,6 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
         {perms ? (
           <SectionCard title={t("System")}>
             <SettingRow
-              icon="bell"
-              title={t("Notifications")}
-              description={perms.notifications ? t("System notifications") : t("Off")}
-              value={perms.notifications ? t("Active") : t("Allow")}
-              onClick={() => {
-                haptic("light");
-                if (perms.notifications) {
-                  void api.mobileOpenAppSettings();
-                } else {
-                  openSheet({ kind: "permissionPrompt", permission: "notifications" });
-                }
-              }}
-            />
-            <SettingRow
-              icon="folder"
-              title={t("Download folder")}
-              description={downloadDir}
-              value={perms.storage ? t("Ready") : t("Allow")}
-              onClick={() => {
-                haptic("light");
-                if (perms.storage) {
-                  openSheet({ kind: "folder" });
-                } else {
-                  openSheet({ kind: "permissionPrompt", permission: "storage" });
-                }
-              }}
-            />
-            <SettingRow
               icon="programs"
               title={t("APK")}
               description={perms.installPackages ? t("Ready") : t("Settings")}
@@ -566,24 +538,25 @@ export function SettingsPage({ onRefresh }: { onRefresh: () => Promise<void> }) 
           <SettingRow
             icon="bell"
             title={t("System notifications")}
-            description={t("When downloads finish or fail while Rism is in the background")}
+            description={
+              perms && !perms.notifications
+                ? t("Off")
+                : t("When downloads finish or fail while Rism is in the background")
+            }
+            value={perms && !perms.notifications ? t("Allow") : undefined}
+            onClick={
+              perms && !perms.notifications
+                ? () => {
+                    haptic("light");
+                    openSheet({ kind: "permissionPrompt", permission: "notifications" });
+                  }
+                : undefined
+            }
             right={
               <MobileSwitch
                 checked={g.notifications}
                 ariaLabel={t("System notifications")}
                 onChange={(on) => void patchSettings({ general: { notifications: on } })}
-              />
-            }
-          />
-          <SettingRow
-            icon="trash"
-            title={t("Use the trash")}
-            description={t("Deleted downloads can be restored until you empty the trash")}
-            right={
-              <MobileSwitch
-                checked={g.useTrash}
-                ariaLabel={t("Use the trash")}
-                onChange={(on) => void patchSettings({ general: { useTrash: on } })}
               />
             }
           />

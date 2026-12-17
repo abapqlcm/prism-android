@@ -276,7 +276,11 @@ pub(crate) async fn run(
         Some(&changer),
         Params {
             requested,
-            initial: usize::from(cfg.initial_connections),
+            initial: if requested >= 8 {
+                (requested / 2).max(usize::from(cfg.initial_connections)).min(requested)
+            } else {
+                usize::from(cfg.initial_connections).min(requested)
+            },
             cap: usize::from(cfg.max_connections_cap),
         },
     )

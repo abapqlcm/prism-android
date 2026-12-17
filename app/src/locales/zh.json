@@ -912,7 +912,6 @@
   "{count} in progress": {
     "other": "{count} 个进行中"
   },
-  "Nothing downloading — open Rism": "没有正在进行的下载——打开 Rism",
   "{time} left": "剩余 {time}",
   "Couldn’t read the torrent": "无法读取种子",
   "Reading metadata…": "正在读取元数据…",
@@ -1324,9 +1323,14 @@
   "Stay in the loop": "随时掌握进度",
   "Live progress in your notification shade and know the moment your download finishes.": "在通知栏实时查看进度，下载完成第一时间提醒。",
   "Save to Download/Rism": "保存到 Download/Rism",
-  "Keep every file neatly sorted in Download/Rism so any file manager can see it.": "自动整理保存到 Download/Rism，任何文件管理器都能直接看到。",
   "One-tap APK install": "一键安装 APK",
   "Open downloaded APK files directly in the Android installer with a single tap.": "轻点一下即可直接在 Android 安装器中打开已下载的 APK。",
   "Download complete: {name}": "下载完成：{name}",
-  "Already in your downloads": "已在下载列表中"
+  "Already in your downloads": "已在下载列表中",
+  "No active downloads": "暂无正在下载的文件",
+  "No completed downloads yet": "暂无已完成的下载",
+  "No paused downloads": "暂无已暂停的下载",
+  "Paused downloads appear here.": "已暂停的下载会显示在这里。",
+  "No failed downloads": "暂无失败的下载",
+  "Failed downloads appear here.": "失败的下载会显示在这里。"
 }

@@ -1456,3 +1456,36 @@ async fn finished_download_carries_the_mark_of_the_web() {
         )
     );
 }
+
+/// Bug #10: verify 32 connections genuinely parallelize and sustain a high aggregate rate
+/// (at least 4x faster than a single 512 KiB/s per-connection stream).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn parallel_32_connections_aggregate_faster_than_single_stream() {
+    let srv = default_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let size = 24 * MIB;
+    // 512 KiB/s per connection -> 1 conn would take ~48s; 32 parallel conns should finish in < 6s (> 4 MB/s).
+    let url = srv.url(&format!("/file/par32.bin?size={size}&seed=77&throttle=512K"));
+    let started = std::time::Instant::now();
+    let done = wait(&engine().start(request(&url, dir.path(), 32), None, vec![]), 30)
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(done.size, size);
+    assert_eq!(sha256_file(&done.path), expected_sha256(77, size));
+    let stats = srv.stats();
+    let max_concurrent = stats.max_concurrent;
+    let total_conns = stats.total_connections();
+    let avg_mbps = (size as f64 / (1024.0 * 1024.0)) / elapsed.as_secs_f64();
+    eprintln!(
+        "32-conn benchmark: {size} bytes in {elapsed:.2?} ({avg_mbps:.2} MiB/s), max_concurrent={max_concurrent}, total_conns={total_conns}"
+    );
+    assert!(
+        max_concurrent >= 16,
+        "expected >= 16 concurrent connections, got max_concurrent={max_concurrent}"
+    );
+    assert!(
+        avg_mbps >= 3.5,
+        "expected >= 3.5 MiB/s aggregate across 32 connections, got {avg_mbps:.2} MiB/s in {elapsed:.2?}"
+    );
+}

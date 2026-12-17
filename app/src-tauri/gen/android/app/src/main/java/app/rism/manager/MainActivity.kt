@@ -1,7 +1,7 @@
 package app.rism.manager
 
 import android.Manifest
-import android.app.Activity
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -23,6 +23,7 @@ import android.os.VibratorManager
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Log
 import android.view.View
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
@@ -37,7 +38,12 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
 import java.io.FileInputStream
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.lang.ref.WeakReference
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -46,8 +52,8 @@ class MainActivity : TauriActivity() {
   companion object {
     private const val APP_FOLDER = "Rism"
     private const val PREFS_NAME = "rism_android_prefs"
-    private const val KEY_STORAGE_GRANTED = "storage_granted"
     private const val KEY_CUSTOM_DIR = "custom_download_dir"
+    private const val KEY_SAF_TREE_URI = "saf_tree_uri"
     private const val DOCUMENTS_UI_PKG = "com.android.documentsui"
     private const val DOCUMENTS_UI_GOOGLE_PKG = "com.google.android.documentsui"
     private val pendingShares = ConcurrentLinkedQueue<String>()
@@ -59,10 +65,10 @@ class MainActivity : TauriActivity() {
 
     @Volatile private var webViewRef: WeakReference<WebView>? = null
     @Volatile private var activityRef: WeakReference<MainActivity>? = null
+    @Volatile private var appContextRef: WeakReference<Context>? = null
     @Volatile private var cachedDownloadDir: String? = null
     @Volatile private var pendingPermLatch: CountDownLatch? = null
     @Volatile private var pendingPermResult: Boolean = false
-    @Volatile private var pendingPermKind: String = ""
     @Volatile private var pendingFolderLatch: CountDownLatch? = null
     @Volatile private var pendingFolderResult: String = ""
     private const val PERM_REQ_CODE = 9104
@@ -77,6 +83,19 @@ class MainActivity : TauriActivity() {
         true
       } catch (_: Throwable) {
         false
+      }
+    }
+
+    private fun recordCrashLog(ctx: Context?, tag: String, msg: String, err: Throwable?) {
+      try {
+        Log.e(tag, msg, err)
+        val dir = File(ctx?.filesDir ?: return, "logs")
+        dir.mkdirs()
+        val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+        val sw = StringWriter()
+        if (err != null) err.printStackTrace(PrintWriter(sw))
+        File(dir, "rism-crash.log").appendText("[$ts] $msg\n$sw\n")
+      } catch (_: Throwable) {
       }
     }
 
@@ -111,7 +130,7 @@ class MainActivity : TauriActivity() {
 
     @JvmStatic
     fun resolveDefaultDownloadDir(): String {
-      val ctx = activityRef?.get()?.applicationContext
+      val ctx = activityRef?.get()?.applicationContext ?: appContextRef?.get()
       if (ctx != null) return resolveDefaultDownloadDir(ctx)
       return cachedDownloadDir ?: "/storage/emulated/0/Download/$APP_FOLDER"
     }
@@ -122,29 +141,30 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * When scoped storage blocks direct writes to /storage/emulated/0/Download/Rism,
-     * copies the completed file from app staging into MediaStore Downloads (Download/Rism/<Category>/)
-     * and removes the temporary staging file so the user finds one clean file in Download/Rism/.
+     * Publishes a completed file into public /storage/emulated/0/Download/Rism/<Category>/.
+     * Idempotent and panic-free: if the file is already in Download/Rism, scans and returns it;
+     * otherwise tries direct copy or MediaStore.Downloads (zero storage permission needed on Android 10+).
      */
     @JvmStatic
     fun publishToDownloads(stagingPath: String, fileName: String, category: String, mimeType: String): String {
       val src = File(stagingPath)
       if (!src.isFile) return stagingPath
-      val ctx = activityRef?.get()?.applicationContext ?: return stagingPath
+      val ctx = activityRef?.get()?.applicationContext ?: appContextRef?.get() ?: return stagingPath
       val cleanCat = category.trim().trim('/', '\\')
       val subFolder = if (cleanCat.isEmpty() || cleanCat.equals("other", ignoreCase = true)) {
         APP_FOLDER
       } else {
         "$APP_FOLDER/$cleanCat"
       }
-      // If direct write to Download/Rism already succeeded (the file is already in Download/Rism), keep it!
       val canonicalRoot = canonicalDownloadDir().absolutePath
+      // Already published inside Download/Rism: just trigger media scan idempotently.
       if (src.absolutePath.startsWith(canonicalRoot)) {
         scanMediaFile(ctx, src.absolutePath, mimeType)
         return src.absolutePath
       }
-      // First try direct copy into /storage/emulated/0/Download/Rism/<Category>/ if writable
-      val directDir = if (subFolder == APP_FOLDER) canonicalDownloadDir() else File(canonicalDownloadDir(), cleanCat)
+      // First try direct copy into active download dir (if writable)
+      val activeRoot = activeDownloadDir(ctx)
+      val directDir = if (subFolder == APP_FOLDER) activeRoot else File(activeRoot, cleanCat)
       if (isWritable(directDir)) {
         val dest = uniqueFile(directDir, fileName)
         try {
@@ -152,11 +172,14 @@ class MainActivity : TauriActivity() {
           src.delete()
           scanMediaFile(ctx, dest.absolutePath, mimeType)
           return dest.absolutePath
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+          Log.w(TAG_RISM, "Direct copy failed, falling back to MediaStore", t)
         }
       }
-      // Fallback: MediaStore Downloads collection with RELATIVE_PATH = Download/Rism/<Category>
+      // Scoped storage path: MediaStore.Downloads with RELATIVE_PATH = Download/Rism/<Category>
+      // Requires ZERO storage/media permissions on Android 10+ (API 29+).
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        var insertedUri: Uri? = null
         try {
           val resolver = ctx.contentResolver
           val relPath = "${Environment.DIRECTORY_DOWNLOADS}/$subFolder"
@@ -168,17 +191,26 @@ class MainActivity : TauriActivity() {
             put(MediaStore.Downloads.IS_PENDING, 1)
           }
           val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+          insertedUri = uri
           if (uri != null) {
-            resolver.openOutputStream(uri)?.use { out ->
-              FileInputStream(src).use { inp -> inp.copyTo(out, 64 * 1024) }
+            val outStream = resolver.openOutputStream(uri)
+            if (outStream != null) {
+              outStream.use { out ->
+                FileInputStream(src).use { inp -> inp.copyTo(out, 64 * 1024) }
+                out.flush()
+              }
+              values.clear()
+              values.put(MediaStore.Downloads.IS_PENDING, 0)
+              resolver.update(uri, values, null, null)
+              src.delete()
+              return File(canonicalRoot, if (cleanCat.isEmpty() || cleanCat.equals("other", true)) targetName else "$cleanCat/$targetName").absolutePath
+            } else {
+              resolver.delete(uri, null, null)
             }
-            values.clear()
-            values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-            src.delete()
-            return File(canonicalRoot, if (cleanCat.isEmpty() || cleanCat.equals("other", true)) targetName else "$cleanCat/$targetName").absolutePath
           }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+          recordCrashLog(ctx, TAG_RISM, "MediaStore publish failed for $fileName", t)
+          try { insertedUri?.let { ctx.contentResolver.delete(it, null, null) } } catch (_: Throwable) {}
         }
       }
       return stagingPath
@@ -223,7 +255,7 @@ class MainActivity : TauriActivity() {
 
     private fun scanMediaFile(ctx: Context, path: String, mime: String) {
       try {
-        MediaScannerConnection.scanFile(ctx, arrayOf(path), arrayOf(mime.ifBlank { null }), null)
+        MediaScannerConnection.scanFile(ctx.applicationContext, arrayOf(path), arrayOf(mime.ifBlank { null }), null)
       } catch (_: Throwable) {}
     }
 
@@ -274,7 +306,8 @@ class MainActivity : TauriActivity() {
       if (file.isFile) {
         return try {
           FileProvider.getUriForFile(act, "${act.packageName}.fileprovider", file)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+          Log.e(TAG_RISM, "FileProvider.getUriForFile failed for $path", t)
           null
         }
       }
@@ -308,7 +341,8 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * Opens a downloaded file via Android FileProvider content:// URI with proper MIME type.
+     * Opens a downloaded file cleanly.
+     * For APKs: explicitly launches Android Package Installer directly (NO "Open with" chooser).
      * Returns "ok", "needs_install_permission", "not_found", "no_app", or "error".
      */
     @JvmStatic
@@ -319,10 +353,41 @@ class MainActivity : TauriActivity() {
       val mime = mimeForPath(path, mimeType)
       val uri = resolveContentUri(act, path, mime)
       if (uri == null && !isDirectFile) return "not_found"
-      if (mime == "application/vnd.android.package-archive" && !act.packageManager.canRequestPackageInstalls()) {
+      val isApk = mime == "application/vnd.android.package-archive" || path.endsWith(".apk", ignoreCase = true)
+      if (isApk && !act.packageManager.canRequestPackageInstalls()) {
         return "needs_install_permission"
       }
       val targetUri = uri ?: Uri.fromFile(fileOnDisk)
+      if (isApk) {
+        return try {
+          // Explicit APK install intent -> Package Installer directly, NEVER generic chooser
+          val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            data = targetUri
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          val resolved = act.packageManager.resolveActivity(installIntent, 0)
+          if (resolved?.activityInfo != null) {
+            installIntent.setPackage(resolved.activityInfo.packageName)
+            act.startActivity(installIntent)
+            return "ok"
+          }
+          val viewInstall = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(targetUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+          val resolvedView = act.packageManager.resolveActivity(viewInstall, 0)
+          if (resolvedView?.activityInfo != null) {
+            viewInstall.setPackage(resolvedView.activityInfo.packageName)
+          }
+          act.startActivity(viewInstall)
+          "ok"
+        } catch (t: Throwable) {
+          recordCrashLog(act, TAG_RISM, "APK install launch failed for $path", t)
+          "error"
+        }
+      }
       return try {
         val intent = Intent(Intent.ACTION_VIEW).apply {
           setDataAndType(targetUri, mime)
@@ -332,33 +397,19 @@ class MainActivity : TauriActivity() {
         act.startActivity(intent)
         "ok"
       } catch (_: android.content.ActivityNotFoundException) {
-        if (mime == "application/vnd.android.package-archive") {
-          // sideloaded APK rejected or no installer — try generic */* so file/package manager can handle it
-          try {
-            val fallback = Intent(Intent.ACTION_VIEW).apply {
-              setDataAndType(targetUri, "*/*")
-              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            act.startActivity(fallback)
-            "ok"
-          } catch (_: Throwable) {
-            "no_app"
+        try {
+          val fallback = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(targetUri, "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           }
-        } else {
-          try {
-            val fallback = Intent(Intent.ACTION_VIEW).apply {
-              setDataAndType(targetUri, "*/*")
-              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            act.startActivity(fallback)
-            "ok"
-          } catch (_: Throwable) {
-            "no_app"
-          }
+          act.startActivity(fallback)
+          "ok"
+        } catch (_: Throwable) {
+          "no_app"
         }
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        recordCrashLog(act, TAG_RISM, "openFile failed for $path", t)
         "error"
       }
     }
@@ -366,8 +417,6 @@ class MainActivity : TauriActivity() {
     @JvmStatic
     fun openFolder(path: String): String {
       val act = activityRef?.get() ?: return "error"
-      // NEVER use FileProvider for directories (causes Android to offer APK installers / wrong choosers).
-      // Always target Android's system DocumentsUI file manager directly at Download/Rism (or subpath).
       val docUri = buildDocumentsUiUri(path)
       val rootUri = Uri.parse("content://com.android.externalstorage.documents/root/primary")
       val candidates = listOf(
@@ -414,29 +463,25 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * Checks scoped file/media access without requiring blanket legacy storage permissions on Android 13+.
-     * - API <= 25: true (install-time WRITE_EXTERNAL_STORAGE)
-     * - API 26..29: WRITE_EXTERNAL_STORAGE granted (or SAF grant)
-     * - API 30..32: READ_EXTERNAL_STORAGE granted (or SAF grant)
-     * - API 33+: READ_MEDIA_* granted OR SAF folder grant (MediaStore.Downloads handles writes)
+     * Rism saves to Download/Rism/<Category>/ via scoped storage / MediaStore.Downloads (zero media
+     * permissions required on Android 10+). Returns true when default Download/Rism is available
+     * (always true on API 29+, or writable on API <= 28) or when a custom SAF folder grant is persisted.
+     * NEVER requests photos/videos media permissions or all-files access.
      */
     private fun hasStorageAccess(act: MainActivity): Boolean {
       val prefs = act.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      if (prefs.getBoolean(KEY_STORAGE_GRANTED, false)) return true
-      return when {
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> true
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-          ContextCompat.checkSelfPermission(act, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(act, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(act, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+      val safUri = prefs.getString(KEY_SAF_TREE_URI, null)
+      if (!safUri.isNullOrBlank()) {
+        val persisted = act.contentResolver.persistedUriPermissions.any {
+          it.uri.toString() == safUri && it.isWritePermission
         }
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-          ContextCompat.checkSelfPermission(act, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-        }
-        else -> {
-          ContextCompat.checkSelfPermission(act, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-        }
+        if (persisted) return true
       }
+      // Default Download/Rism uses scoped storage / MediaStore on Android 10+ (no permission required)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return true
+      // Android 7-9 (API 24-28): either app-scoped MediaStore Downloads or WRITE_EXTERNAL_STORAGE
+      return isWritable(canonicalDownloadDir()) ||
+        ContextCompat.checkSelfPermission(act, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun storageMode(act: MainActivity): String {
@@ -444,8 +489,7 @@ class MainActivity : TauriActivity() {
       val custom = prefs.getString(KEY_CUSTOM_DIR, null)
       return when {
         !custom.isNullOrBlank() -> "saf"
-        hasStorageAccess(act) -> "granted"
-        else -> "mediastore"
+        else -> "scoped"
       }
     }
 
@@ -469,66 +513,42 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * Triggers the real Android system permission dialog/prompt for `perm`
-     * ("notifications", "storage", "installPackages") on the UI thread.
+     * Triggers the real Android system permission dialog/prompt for `perm`:
+     * - "notifications": POST_NOTIFICATIONS on API 33+
+     * - "storage": NEVER requests photos/videos media permissions; confirms scoped Download/Rism
+     *   (or WRITE_EXTERNAL_STORAGE only on Android 7-9 if needed)
+     * - "installPackages": ACTION_MANAGE_UNKNOWN_APP_SOURCES for this app
      */
     @JvmStatic
     fun requestPermission(perm: String): Boolean {
       val act = activityRef?.get() ?: return false
-      pendingPermKind = perm
       val runAction: () -> Unit = {
         when (perm) {
           "notifications" -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
               pendingPermLatch = CountDownLatch(1)
               ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.POST_NOTIFICATIONS), PERM_REQ_CODE)
+            } else {
+              pendingPermResult = true
             }
           }
           "storage" -> {
-            val prefs = act.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            when {
-              Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> {
-                prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true).apply()
+            // Android 10+ (API 29+) Download/Rism via MediaStore/scoped storage needs NO permission.
+            // NEVER request photos/videos media permissions.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+              pendingPermResult = true
+            } else {
+              val granted = isWritable(canonicalDownloadDir()) ||
+                ContextCompat.checkSelfPermission(act, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+              if (granted) {
                 pendingPermResult = true
-              }
-              Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-                val perms = arrayOf(
-                  Manifest.permission.READ_MEDIA_IMAGES,
-                  Manifest.permission.READ_MEDIA_VIDEO,
-                  Manifest.permission.READ_MEDIA_AUDIO
+              } else {
+                pendingPermLatch = CountDownLatch(1)
+                ActivityCompat.requestPermissions(
+                  act,
+                  arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE),
+                  PERM_REQ_CODE
                 )
-                val alreadyGranted = perms.any {
-                  ContextCompat.checkSelfPermission(act, it) == PackageManager.PERMISSION_GRANTED
-                }
-                if (alreadyGranted) {
-                  prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true).apply()
-                  pendingPermResult = true
-                } else {
-                  pendingPermLatch = CountDownLatch(1)
-                  ActivityCompat.requestPermissions(act, perms, PERM_REQ_CODE)
-                }
-              }
-              Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-                if (ContextCompat.checkSelfPermission(act, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
-                  prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true).apply()
-                  pendingPermResult = true
-                } else {
-                  pendingPermLatch = CountDownLatch(1)
-                  ActivityCompat.requestPermissions(act, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), PERM_REQ_CODE)
-                }
-              }
-              else -> {
-                if (ContextCompat.checkSelfPermission(act, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
-                  prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true).apply()
-                  pendingPermResult = true
-                } else {
-                  pendingPermLatch = CountDownLatch(1)
-                  ActivityCompat.requestPermissions(
-                    act,
-                    arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                    PERM_REQ_CODE
-                  )
-                }
               }
             }
           }
@@ -540,7 +560,11 @@ class MainActivity : TauriActivity() {
                   Uri.parse("package:${act.packageName}")
                 ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 act.startActivity(intent)
-              } catch (_: Throwable) {}
+              } catch (t: Throwable) {
+                recordCrashLog(act, TAG_RISM, "Failed to open unknown sources settings", t)
+              }
+            } else {
+              pendingPermResult = true
             }
           }
         }
@@ -552,7 +576,7 @@ class MainActivity : TauriActivity() {
         started.await(400, TimeUnit.MILLISECONDS)
       }
       val isRuntimeDialog = (perm == "notifications" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ||
-        (perm == "storage" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        (perm == "storage" && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
       if (isRuntimeDialog) {
         pendingPermLatch?.await(15, TimeUnit.SECONDS)
         return pendingPermResult
@@ -561,8 +585,8 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * Launches Android's Storage Access Framework OpenDocumentTree folder picker.
-     * Blocks the background JNI thread until the user picks a folder or cancels.
+     * Launches Android Storage Access Framework OpenDocumentTree folder picker
+     * and persists the URI permission grant for future sessions.
      */
     @JvmStatic
     fun pickDownloadFolder(): String {
@@ -660,63 +684,94 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    /**
+     * Starts the foreground download service safely using an IMMUTABLE PendingIntent on Android 8+
+     * so Android 14+ NEVER throws IllegalArgumentException (mutable PendingIntent) and strict OEMs
+     * never crash the process with background-start IllegalStateException.
+     */
     @JvmStatic
     fun startDownloadService(payloadJson: String): Boolean {
-      val act = activityRef?.get() ?: return false
+      val act = activityRef?.get()
+      val ctx = act?.applicationContext ?: appContextRef?.get() ?: return false
       return try {
-        ensureNotificationChannels(act)
-        val intent = Intent(act, RismDownloadService::class.java).apply {
+        ensureNotificationChannels(ctx)
+        val intent = Intent(ctx, RismDownloadService::class.java).apply {
           action = ACTION_START
           putExtra(EXTRA_PAYLOAD, payloadJson)
         }
-        ContextCompat.startForegroundService(act, intent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          val pi = PendingIntent.getForegroundService(
+            ctx,
+            9201,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+          )
+          try {
+            pi.send()
+          } catch (t: Throwable) {
+            // Fallback to direct startForegroundService only if allowed; catch so process never dies.
+            Log.w(TAG_RISM, "PendingIntent.getForegroundService.send failed, trying startForegroundService", t)
+            ContextCompat.startForegroundService(ctx, intent)
+          }
+        } else {
+          ctx.startService(intent)
+        }
         true
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        recordCrashLog(ctx, TAG_RISM, "startDownloadService degraded safely", t)
         false
       }
     }
 
     @JvmStatic
     fun updateDownloadService(payloadJson: String): Boolean {
-      val act = activityRef?.get() ?: return false
+      val act = activityRef?.get()
+      val ctx = act?.applicationContext ?: appContextRef?.get() ?: return false
       return try {
-        val intent = Intent(act, RismDownloadService::class.java).apply {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        // Direct update via startService only when safe; never crashes if app is backgrounded.
+        val intent = Intent(ctx, RismDownloadService::class.java).apply {
           action = ACTION_UPDATE
           putExtra(EXTRA_PAYLOAD, payloadJson)
         }
-        act.startService(intent)
+        ctx.startService(intent)
         true
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        // Background service update restriction (Android 8+): never crash the process.
         false
       }
     }
 
+    /**
+     * Posts completion/failure notification directly via NotificationManager (NEVER startService).
+     * Completely eliminates Android 8+ background IllegalStateException crashes on completion.
+     */
     @JvmStatic
     fun notifyDownloadComplete(payloadJson: String): Boolean {
-      val act = activityRef?.get() ?: return false
+      val act = activityRef?.get()
+      val ctx = act?.applicationContext ?: appContextRef?.get() ?: return false
       return try {
-        ensureNotificationChannels(act)
-        val intent = Intent(act, RismDownloadService::class.java).apply {
-          action = ACTION_COMPLETE
-          putExtra(EXTRA_PAYLOAD, payloadJson)
-        }
-        act.startService(intent)
+        postCompletionNotification(ctx, payloadJson)
         true
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        recordCrashLog(ctx, TAG_RISM, "notifyDownloadComplete failed safely", t)
         false
       }
     }
 
+    /**
+     * Stops RismDownloadService cleanly via stopService() (NEVER startService),
+     * eliminating background IllegalStateException crashes when a download stops.
+     */
     @JvmStatic
     fun stopDownloadService(): Boolean {
-      val act = activityRef?.get() ?: return false
+      val act = activityRef?.get()
+      val ctx = act?.applicationContext ?: appContextRef?.get() ?: return false
       return try {
-        val intent = Intent(act, RismDownloadService::class.java).apply {
-          action = ACTION_STOP
-        }
-        act.startService(intent)
+        ctx.stopService(Intent(ctx, RismDownloadService::class.java))
         true
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        recordCrashLog(ctx, TAG_RISM, "stopDownloadService failed safely", t)
         false
       }
     }
@@ -820,7 +875,7 @@ class MainActivity : TauriActivity() {
       } catch (_: Throwable) {}
       val resolved = resolveTreeUriToPath(uri)
       val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      val editor = prefs.edit().putBoolean(KEY_STORAGE_GRANTED, true)
+      val editor = prefs.edit().putString(KEY_SAF_TREE_URI, uri.toString())
       if (!resolved.isNullOrBlank() && resolved.startsWith("/")) {
         editor.putString(KEY_CUSTOM_DIR, resolved)
         cachedDownloadDir = resolved
@@ -868,10 +923,21 @@ class MainActivity : TauriActivity() {
     )
   }
 
+  private fun dispatchResumeEvent() {
+    mainHandler.post {
+      webViewRef?.get()?.evaluateJavascript(
+        "window.dispatchEvent(new Event('rism:resume'))",
+        null
+      )
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     activityRef = WeakReference(this)
+    appContextRef = WeakReference(applicationContext)
+    installCrashLogger()
     applySystemBarAppearance()
     findViewById<View>(android.R.id.content)?.let { content ->
       ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
@@ -889,6 +955,15 @@ class MainActivity : TauriActivity() {
     handleShareIntent(intent, notifyWebView = false)
   }
 
+  private fun installCrashLogger() {
+    val appCtx = applicationContext
+    val prev = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+      recordCrashLog(appCtx, TAG_RISM, "FATAL uncaught exception on ${thread.name}", throwable)
+      prev?.uncaughtException(thread, throwable)
+    }
+  }
+
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     applySystemBarAppearance()
@@ -898,25 +973,20 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     applySystemBarAppearance()
-    mainHandler.post {
-      webViewRef?.get()?.evaluateJavascript(
-        "window.dispatchEvent(new Event('rism:resume'))",
-        null
-      )
+    dispatchResumeEvent()
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      dispatchResumeEvent()
     }
   }
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     if (requestCode == PERM_REQ_CODE) {
-      val granted = grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED }
-      if (pendingPermKind == "storage" && granted) {
-        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-          .edit()
-          .putBoolean(KEY_STORAGE_GRANTED, true)
-          .apply()
-      }
-      pendingPermResult = granted
+      pendingPermResult = grantResults.isNotEmpty() && grantResults.any { it == PackageManager.PERMISSION_GRANTED }
       pendingPermLatch?.countDown()
     }
   }
