@@ -16,11 +16,13 @@ use prism_core::events::{CaptureSource, CoreEvent};
 use prism_core::manager::{Core, CoreOptions, NewItem};
 use prism_core::settings::Settings;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
 pub(crate) static QUITTING: AtomicBool = AtomicBool::new(false);
 /// Started with `--background` / `--minimized` (autostart at login passes `--background`).
 pub(crate) static STARTED_IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
 
-fn main() {
+pub(crate) fn main() {
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). Prism 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
     // half drawn or no longer redrawn on KDE Plasma (Intel), Hyprland (AMD) and XWayland. A

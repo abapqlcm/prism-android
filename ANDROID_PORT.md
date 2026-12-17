@@ -257,6 +257,70 @@ Gradle project). Nothing the Android build consumes referenced a removed path.
 Session-local (`.local*`, `.port-tools/`, `.npm-cache/`, `audit-report.md`) stay
 untracked, per session rules.
 
+### Step 5 — Black screen debug: the mobile shell was an empty webview (done)
+
+**Symptom**: the debug APK (aarch64) installs and runs without crashing, but the screen is
+completely black — not even the placeholder page renders.
+
+#### Diagnosis (verified against the green-run APK, not guessed)
+
+1. **The frontend IS bundled.** `unzip -p app-universal-debug.apk assets/tauri.conf.json`
+   shows the merged Android config (`frontendDist: ../dist-android`), and
+   `strings lib/arm64-v8a/libprism_app.so` contains exactly the `assets/index-*.js`,
+   `assets/*.css`, `assets/*.woff2` keys that a local `npx vite build --config
+   vite.android.config.ts` produces (same content hashes). `tauri android android-studio-script`
+   (the Gradle-driven rebuild) resolves the same config, so the CI/Gradle split is NOT the bug.
+2. **The mobile entry never answered `bootstrap`.** `app/src/lib/api.ts` detects Tauri via
+   `__TAURI_INTERNALS__`, then `store.init()` calls `api.bootstrap()` (an `invoke` to the
+   Rust side) and `App.tsx` renders `{ready && <View/>}` — with no registered command
+   handler the invoke rejects, `ready` stays `false`, and the page shows only the dark
+   background from `design/base.css` → a black screen.
+3. `lib.rs` confirmed it: a bare `tauri::Builder` + one window, no `invoke_handler`, no
+   `Core`, no event forwarder.
+
+#### Fix: a real mobile shell (`app/src-tauri/src/mobile/`)
+
+* `mobile/mod.rs` — `run_shell()`: builds the app (notification/process/dialog/opener
+  plugins), starts `prism_core::manager::Core` in `app_data_dir()` (`ipc: false`,
+  `clipboard: false` — desktop features A10/A5), `app.manage(core)`, an event forwarder
+  that emits core events on the `core` channel (with the desktop shell's
+  lag-resend behavior), creates the `main` window (`index.html`), and logs to
+  `<data>/logs/prism-mobile.log` via `tracing-appender` (logcat has no release stdout).
+* `mobile/commands.rs` — the same command names the UI's `api` layer invokes, wrapping
+  `Core`: bootstrap/settings, add_url + capture flow, batch, video API surface (A2: yt-dlp
+  flows will fail with the tool-missing errors), ZIP peek, HF models, media tools, item
+  control, queues/categories, grabber, import/export, `integration_status` (stub: no
+  browsers on Android, A1), window commands as no-ops (single activity), updater stubs
+  (A6), clipboard stubs (A5), `data_dir`, `free_space`, `app_run_id`, `native_material`.
+* `lib.rs` — `mobile_entry_point` now calls `mobile::run_shell()`; the `mobile` module
+  is `#[cfg(target_os = "android")]` so desktop builds are untouched.
+* `tauri.android.conf.json` — CSP aligned with the desktop policy (fonts, media, blob,
+  `ipc:`/`ipc.localhost` connect-src) so the bundled assets may load; the stale
+  `resources: null` merge stays.
+* `capabilities/android.json` — added `opener` (open/reveal), `dialog`, webview zoom:
+  `open_item`/`reveal_item`/`open_path` go through the opener plugin.
+
+Expected result: on launch the window loads the real React UI, `bootstrap` answers, the
+list renders (empty), settings persist in `<data>/prism.db`. Secondary-window commands are
+no-ops until B6 (touch-adapted UI) lands; video tools fail until a mobile ffmpeg story
+exists (B8). To be verified on device with the next green APK.
+
+#### Verification (done before the commit)
+
+* `cargo check` (desktop target): **exit 0** — proves the `mobile` module is correctly
+  android-gated and the desktop shell still compiles after the include-path fixes.
+* `cargo check --target aarch64-linux-android` (with NDK r27b clang locally): **exit 0,
+  0 errors** — the mobile shell, Core wiring, all registered commands and the event
+  forwarder compile for arm64. (First attempt needed real fixes: missing
+  open_tools/open_file/reveal_path command defs, `delete_grabber_project` error mapping,
+  `APP_RUN_ID` OnceLock deref.)
+* Side cleanups found by the compilers: desktop `include_bytes!` paths broken by the
+  Step 4 removals (`desktop/sound.rs`, `desktop/tray.rs`), lost `Manager`/`Emitter`/
+  `WindowEvent`/`NotificationExt` imports in `desktop/mod.rs`, `tauri.conf.json`
+  resources still pointing at deleted `extension/`/`packaging/` paths (now `{}`),
+  unused `tauri-plugin-global-shortcut` dropped, `window-vibrancy` scoped to
+  windows/macos, generated `gen/schemas/` gitignored.
+
 ---
 
 ## Current status (updated after each step)
@@ -273,6 +337,7 @@ untracked, per session rules.
 | README | ✅ rewritten for Android (attribution + license preserved) |
 | APK artifact verified | ✅ `app-universal-debug.apk` (~199 MB debug, contains only `lib/arm64-v8a/libprism_app.so` — arm64) |
 | Repo cleanup (desktop-only content) | ✅ Step 4 — desktop trees removed, root docs rewritten for Android, structure recorded above; CI re-verified green after the push |
+| Mobile shell (Core + commands + events) | ✅ Step 5 — black screen diagnosed (no `bootstrap` handler); real shell added under `app/src-tauri/src/mobile/`; pending on-device verification |
 
 ## Next step (for the next session)
 
@@ -281,6 +346,8 @@ untracked, per session rules.
    desktop docs rewritten; final structure recorded above.
 3. Next capability session: wire the real UI/app (B6) — replace the placeholder page with
    the actual Prism frontend and hook `prism-core` commands (one feature at a time).
+   → largely done by Step 5 (the real frontend builds into the APK and the shell serves
+   `bootstrap` + the core commands); remaining B6 work is touch adaptation.
 4. Keep following the cfg-gate plan per obstacle (A1–A12) as features are wired
    fully bypassed on Android (mobile entry minimal shell).
 5. Keep every feature port incremental: one capability per session, update this file each time.

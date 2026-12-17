@@ -23,49 +23,49 @@ pub const CUSTOM_MAX: Duration = Duration::from_secs(5);
 const SOUNDS: &[(&str, &[u8])] = &[
     (
         "complete",
-        include_bytes!("../../public/sounds/complete.wav"),
+        include_bytes!("../../../public/sounds/complete.wav"),
     ),
-    ("failed", include_bytes!("../../public/sounds/failed.wav")),
-    ("queue", include_bytes!("../../public/sounds/queue.wav")),
+    ("failed", include_bytes!("../../../public/sounds/failed.wav")),
+    ("queue", include_bytes!("../../../public/sounds/queue.wav")),
     (
         "complete-cascade",
-        include_bytes!("../../public/sounds/complete-cascade.wav"),
+        include_bytes!("../../../public/sounds/complete-cascade.wav"),
     ),
     (
         "complete-droplet",
-        include_bytes!("../../public/sounds/complete-droplet.wav"),
+        include_bytes!("../../../public/sounds/complete-droplet.wav"),
     ),
     (
         "complete-glide",
-        include_bytes!("../../public/sounds/complete-glide.wav"),
+        include_bytes!("../../../public/sounds/complete-glide.wav"),
     ),
     (
         "complete-harp",
-        include_bytes!("../../public/sounds/complete-harp.wav"),
+        include_bytes!("../../../public/sounds/complete-harp.wav"),
     ),
     (
         "complete-kalimba",
-        include_bytes!("../../public/sounds/complete-kalimba.wav"),
+        include_bytes!("../../../public/sounds/complete-kalimba.wav"),
     ),
     (
         "complete-music-box",
-        include_bytes!("../../public/sounds/complete-music-box.wav"),
+        include_bytes!("../../../public/sounds/complete-music-box.wav"),
     ),
     (
         "complete-pop",
-        include_bytes!("../../public/sounds/complete-pop.wav"),
+        include_bytes!("../../../public/sounds/complete-pop.wav"),
     ),
     (
         "complete-prism",
-        include_bytes!("../../public/sounds/complete-prism.wav"),
+        include_bytes!("../../../public/sounds/complete-prism.wav"),
     ),
     (
         "complete-snap",
-        include_bytes!("../../public/sounds/complete-snap.wav"),
+        include_bytes!("../../../public/sounds/complete-snap.wav"),
     ),
     (
         "complete-sparkle",
-        include_bytes!("../../public/sounds/complete-sparkle.wav"),
+        include_bytes!("../../../public/sounds/complete-sparkle.wav"),
     ),
 ];
 

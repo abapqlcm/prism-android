@@ -1,13 +1,19 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "android-capability",
-  "description": "Minimal Android capabilities: the core plugin set for the placeholder shell; download-related permissions come with the ported features.",
+  "description": "Android capabilities: the core plugin set the mobile shell and the React UI need (opener opens files/folders through the OS); download-related permissions come with the ported features.",
   "platforms": ["android"],
   "windows": ["*"],
   "permissions": [
     "core:default",
     "core:window:allow-close",
     "core:webview:allow-create-webview-window",
+    "core:webview:allow-set-webview-zoom",
+    "dialog:default",
+    "opener:default",
+    "opener:allow-open-path",
+    "opener:allow-reveal-item-in-dir",
+    "opener:allow-open-url",
     "notification:default"
   ]
 }

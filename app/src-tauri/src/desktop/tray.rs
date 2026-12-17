@@ -20,19 +20,19 @@ const HIDE_LABEL: &str = if cfg!(target_os = "macos") {
 // Windows/Linux trays are usually dark: white glyphs. macOS uses template images
 // (black + alpha) that the menu bar tints for light/dark automatically.
 #[cfg(not(target_os = "macos"))]
-static ICON_IDLE: &[u8] = include_bytes!("../icons/tray/tray-idle.png");
+static ICON_IDLE: &[u8] = include_bytes!("../../icons/tray/tray-idle.png");
 #[cfg(not(target_os = "macos"))]
-static ICON_ACTIVE: &[u8] = include_bytes!("../icons/tray/tray-downloading.png");
+static ICON_ACTIVE: &[u8] = include_bytes!("../../icons/tray/tray-downloading.png");
 #[cfg(target_os = "macos")]
-static ICON_IDLE: &[u8] = include_bytes!("../icons/tray/tray-idle-template.png");
+static ICON_IDLE: &[u8] = include_bytes!("../../icons/tray/tray-idle-template.png");
 #[cfg(target_os = "macos")]
-static ICON_ACTIVE: &[u8] = include_bytes!("../icons/tray/tray-downloading-template.png");
+static ICON_ACTIVE: &[u8] = include_bytes!("../../icons/tray/tray-downloading-template.png");
 // Windows (#118): dark glyphs for a light taskbar, where the white ones can't be seen
 // (assets/brand/png/tray/tray-*-dark-32.png).
 #[cfg(windows)]
-static ICON_IDLE_LIGHT: &[u8] = include_bytes!("../icons/tray/tray-idle-light.png");
+static ICON_IDLE_LIGHT: &[u8] = include_bytes!("../../icons/tray/tray-idle-light.png");
 #[cfg(windows)]
-static ICON_ACTIVE_LIGHT: &[u8] = include_bytes!("../icons/tray/tray-downloading-light.png");
+static ICON_ACTIVE_LIGHT: &[u8] = include_bytes!("../../icons/tray/tray-downloading-light.png");
 
 /// Whether the icon shows downloads in progress (the last `update` that changed it).
 static ACTIVE: AtomicBool = AtomicBool::new(false);

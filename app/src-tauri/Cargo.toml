@@ -49,9 +49,7 @@ tauri = { version = "2.12", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-autostart = "2.7"
 tauri-plugin-window-state = "2.5"
-tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-updater = "2"
-window-vibrancy = "0.8"
 arboard = { version = "3.6", default-features = false }
 
 [features]
@@ -59,6 +57,7 @@ default = []
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 drag = "2"
+window-vibrancy = "0.8"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

@@ -113,11 +113,7 @@
       "entitlements": "../../packaging/macos/entitlements.plist",
       "signingIdentity": "-"
     },
-    "resources": {
-      "../../extension/build/chromium/": "extension/chromium/",
-      "../../extension/build/firefox/": "extension/firefox/",
-      "../../packaging/linux/README-extension.txt": "extension/README.txt"
-    }
+    "resources": {}
   },
   "plugins": {
     "updater": {
