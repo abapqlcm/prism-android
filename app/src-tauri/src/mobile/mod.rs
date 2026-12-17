@@ -164,7 +164,7 @@ pub fn run_shell() {
         .unwrap_or_else(commands::android_files_dir);
     init_logging(&data_dir);
 
-    let download_dir = commands::ensure_writable_download_dir(&app);
+    let download_dir = commands::ensure_writable_download_dir(app.handle());
     // SAFETY: called once during single-threaded mobile shell startup before Core/spawn.
     unsafe {
         std::env::set_var(prism_core::paths::DOWNLOAD_DIR_ENV, &download_dir);
