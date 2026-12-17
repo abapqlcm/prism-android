@@ -961,7 +961,7 @@ mod android_jni {
     }
 
     /// Look up an app class (such as MainActivity) via the app ClassLoader — safe from any thread.
-    fn load_app_class(env: &mut jni::JNIEnv<'_>, ctx: &JObject<'_>, dot_name: &str) -> Option<jni::objects::JClass<'_>> {
+    fn load_app_class<'local>(env: &mut jni::JNIEnv<'local>, ctx: &JObject<'_>, dot_name: &str) -> Option<jni::objects::JClass<'local>> {
         let loader = match env.call_method(ctx, "getClassLoader", "()Ljava/lang/ClassLoader;", &[]) {
             Ok(v) => match v.l() {
                 Ok(o) if !o.is_null() => o,
