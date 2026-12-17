@@ -320,6 +320,9 @@ exists (B8). To be verified on device with the next green APK.
   resources still pointing at deleted `extension/`/`packaging/` paths (now `{}`),
   unused `tauri-plugin-global-shortcut` dropped, `window-vibrancy` scoped to
   windows/macos, generated `gen/schemas/` gitignored.
+* **CI: GREEN** — run 49948494780 (commit `a04baca`), debug APK artifact
+  `prism-android-debug-aarch64` built with the real frontend + mobile shell.
+  **This APK is the one to install for the on-device check.**
 
 ---
 
@@ -338,16 +341,19 @@ exists (B8). To be verified on device with the next green APK.
 | APK artifact verified | ✅ `app-universal-debug.apk` (~199 MB debug, contains only `lib/arm64-v8a/libprism_app.so` — arm64) |
 | Repo cleanup (desktop-only content) | ✅ Step 4 — desktop trees removed, root docs rewritten for Android, structure recorded above; CI re-verified green after the push |
 | Mobile shell (Core + commands + events) | ✅ Step 5 — black screen diagnosed (no `bootstrap` handler); real shell added under `app/src-tauri/src/mobile/`; pending on-device verification |
+| CI after Step 5 | ✅ run 49948494780 (commit `a04baca`) green — APK now contains the real React UI + Core-backed shell |
 
 ## Next step (for the next session)
 
 1. ✅ DONE — CI is green and the debug APK artifact is produced (aarch64).
 2. ✅ DONE — Repository cleanup: desktop-only content removed from `android-port` (Step 4);
    desktop docs rewritten; final structure recorded above.
-3. Next capability session: wire the real UI/app (B6) — replace the placeholder page with
-   the actual Prism frontend and hook `prism-core` commands (one feature at a time).
-   → largely done by Step 5 (the real frontend builds into the APK and the shell serves
-   `bootstrap` + the core commands); remaining B6 work is touch adaptation.
+3. Next session: install the Step 5 APK (run 49948494780) on the arm64 device and verify
+   the UI renders and `bootstrap` answers (expect: empty list, working settings). If the
+   screen is still black, pull `<data>/files/logs/prism-mobile.log` via
+   `adb shell run-as dev.prism.manager cat files/logs/prism-mobile.log` — the shell logs
+   its startup and every failure there.
+4. Then continue B6 (touch adaptation) and the A-obstacles the UI exposes.
 4. Keep following the cfg-gate plan per obstacle (A1–A12) as features are wired
    fully bypassed on Android (mobile entry minimal shell).
 5. Keep every feature port incremental: one capability per session, update this file each time.
