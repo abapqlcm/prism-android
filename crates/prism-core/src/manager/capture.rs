@@ -3582,7 +3582,7 @@ mod file_name_tests {
         }
 
         // Verify 32-connection setting actually scales parallel connections on a range-capable server.
-        let big_url = server.url("/file/big32.bin?size=16777216&throttle=512K");
+        let big_url = server.url("/file/big32.bin?size=33554432&throttle=512K&ttfb_ms=120");
         let big_info = core.capture(
             NewItem {
                 url: big_url,
