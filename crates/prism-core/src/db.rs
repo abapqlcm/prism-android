@@ -30,6 +30,13 @@ impl Db {
     /// database is corrupt or incompatible, quarantines it aside (`prism.db.corrupt.<ts>`)
     /// and rebuilds a clean database instead of crash-looping on launch.
     pub fn open_safe(path: &Path) -> DbResult<(Self, Option<PathBuf>)> {
+        // A zero-length file is not a database: SQLite would happily treat it as a new one,
+        // but it is exactly what a truncated/corrupt write leaves behind, so treat it as corrupt.
+        if path.metadata().is_ok_and(|m| m.len() == 0) {
+            let quarantined = quarantine_db_files(path);
+            let db = Self::open(path)?;
+            return Ok((db, quarantined));
+        }
         match Self::open_and_verify(path) {
             Ok(db) => Ok((db, None)),
             Err(first_err) => {
@@ -712,6 +719,20 @@ mod tests {
         assert!(db.downloads().unwrap().is_empty());
         db.set_setting("recovered", "ok").unwrap();
         assert_eq!(db.get_setting("recovered").unwrap().as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn open_safe_quarantines_zero_length_database_and_rebuilds_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prism.db");
+        std::fs::write(&path, b"").unwrap();
+        let (db, quarantined) = Db::open_safe(&path).expect("open_safe must recover from empty DB");
+        assert!(quarantined.expect("empty DB should be quarantined").exists());
+        assert!(db.downloads().unwrap().is_empty());
+        // Opening the rebuilt database again must NOT quarantine it a second time.
+        drop(db);
+        let (_db, again) = Db::open_safe(&path).unwrap();
+        assert!(again.is_none(), "healthy rebuilt DB must not be quarantined");
     }
 }
 

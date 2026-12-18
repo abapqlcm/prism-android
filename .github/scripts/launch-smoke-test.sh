@@ -132,10 +132,10 @@ main() {
   launch_and_verify "upgrade-run52" 6 || exit 12
   log "PASS: Path B upgrade over run-52 state alive!"
 
-  # Path C: Corrupt prism.db quarantine recovery (must never crash-loop)
+  # Path C: Corrupt prism.db quarantine recovery (remove old WAL/SHM so SQLite sees real corruption, must never crash-loop)
   printf "CORRUPT_NOT_SQLITE_BYTES_0123456789" > "$OUT_DIR/corrupt.db"
   adb push "$OUT_DIR/corrupt.db" /data/local/tmp/corrupt.db >/dev/null
-  adb shell "run-as $PKG sh -c 'cp /data/local/tmp/corrupt.db prism.db && rm -f prism.db.corrupt.*'"
+  adb shell "run-as $PKG sh -c 'rm -f prism.db prism.db-wal prism.db-shm prism.db.corrupt.* && cp /data/local/tmp/corrupt.db prism.db'"
   launch_and_verify "corrupt-db-recovery" 6 || exit 13
   adb shell "run-as $PKG ls -1" | grep -q "prism.db.corrupt." || { log "FAIL: corrupt DB was not quarantined!"; adb shell "run-as $PKG ls -la"; exit 14; }
   adb shell "run-as $PKG ls -1" | grep -qx "prism.db" || { log "FAIL: rebuilt prism.db missing!"; exit 15; }
