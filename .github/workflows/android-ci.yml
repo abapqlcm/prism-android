@@ -268,7 +268,10 @@ jobs:
         env:
           CARGO_INCREMENTAL: 0
           TAURI_ANDROID_PROJECT_NAME: prism
-        run: npx tauri android build --debug --target x86_64 --config src-tauri/tauri.android.conf.json
+          TAURI_ANDROID_ABI_LIST: x86_64
+          TAURI_ANDROID_ARCH_LIST: x86_64
+          TAURI_ANDROID_TARGET_LIST: x86_64
+        run: npx tauri android build --debug --apk --target x86_64 --config src-tauri/tauri.android.conf.json
 
       - name: Boot Android 14 emulator & run launch smoke tests (fresh 10x, run-52 upgrade, corrupt DB)
         run: |

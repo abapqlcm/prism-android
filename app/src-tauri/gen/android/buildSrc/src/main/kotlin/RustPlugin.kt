@@ -18,12 +18,12 @@ open class RustPlugin : Plugin<Project> {
         config = extensions.create("rust", Config::class.java)
 
         val defaultAbiList = listOf("arm64-v8a");
-        val abiList = (findProperty("abiList") as? String)?.split(',') ?: defaultAbiList
+        val abiList = ((findProperty("abiList") as? String) ?: System.getenv("TAURI_ANDROID_ABI_LIST"))?.split(',') ?: defaultAbiList
 
         val defaultArchList = listOf("arm64");
-        val archList = (findProperty("archList") as? String)?.split(',') ?: defaultArchList
+        val archList = ((findProperty("archList") as? String) ?: System.getenv("TAURI_ANDROID_ARCH_LIST"))?.split(',') ?: defaultArchList
 
-        val targetsList = (findProperty("targetList") as? String)?.split(',') ?: listOf("aarch64")
+        val targetsList = ((findProperty("targetList") as? String) ?: System.getenv("TAURI_ANDROID_TARGET_LIST"))?.split(',') ?: listOf("aarch64")
 
         extensions.configure<ApplicationExtension> {
             @Suppress("UnstableApiUsage")
@@ -35,11 +35,11 @@ open class RustPlugin : Plugin<Project> {
                         abiFilters += abiList
                     }
                 }
-                defaultArchList.forEachIndexed { index, arch ->
+                archList.forEachIndexed { index, arch ->
                     create(arch) {
                         dimension = "abi"
                         ndk {
-                            abiFilters.add(defaultAbiList[index])
+                            abiFilters.add(abiList[index])
                         }
                     }
                 }
