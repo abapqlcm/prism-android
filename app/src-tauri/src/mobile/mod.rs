@@ -457,7 +457,7 @@ fn install_crash_logger(data_dir: std::path::PathBuf) {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let bt = std::backtrace::Backtrace::force_capture();
-        let msg = format!("RISM_PANIC: {info}\n{bt}");
+        let msg = format!("RismCrash: RISM_PANIC: {info}\n{bt}");
         eprintln!("{msg}");
         let logs_dir = data_dir.join("logs");
         let _ = std::fs::create_dir_all(&logs_dir);

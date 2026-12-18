@@ -21,9 +21,43 @@ pub struct Db {
 }
 
 impl Db {
-    pub fn open(path: &Path) -> DbResult<Self> {
-        let conn = Connection::open(path)?;
-        Self::init(conn)
+   pub fn open(path: &Path) -> DbResult<Self> {
+       let conn = Connection::open(path)?;
+       Self::init(conn)
+   }
+
+    /// Safe-mode opener for startup: checks integrity and schema readability, and if the
+    /// database is corrupt or incompatible, quarantines it aside (`prism.db.corrupt.<ts>`)
+    /// and rebuilds a clean database instead of crash-looping on launch.
+    pub fn open_safe(path: &Path) -> DbResult<(Self, Option<PathBuf>)> {
+        match Self::open_and_verify(path) {
+            Ok(db) => Ok((db, None)),
+            Err(first_err) => {
+                tracing::error!(
+                    "database at {} failed startup check ({first_err}); quarantining and rebuilding",
+                    path.display()
+                );
+                let quarantined = quarantine_db_files(path);
+                let db = Self::open(path)?;
+                Ok((db, quarantined))
+            }
+        }
+    }
+
+    fn open_and_verify(path: &Path) -> DbResult<Self> {
+        let db = Self::open(path)?;
+        {
+            let conn = db.conn.lock();
+            let check: String = conn.query_row("PRAGMA quick_check;", [], |r| r.get(0))?;
+            if !check.eq_ignore_ascii_case("ok") {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
+        // Verify core tables can actually be queried cleanly (after releasing conn lock).
+        let _ = db.downloads()?;
+        let _ = db.categories()?;
+        let _ = db.queues()?;
+        Ok(db)
     }
 
     /// Writes the WAL back into the main database file (on shutdown).
@@ -665,4 +699,40 @@ mod tests {
         db.set_setting("k", "v2").unwrap();
         assert_eq!(db.get_setting("k").unwrap().as_deref(), Some("v2"));
     }
+
+    #[test]
+    fn open_safe_quarantines_corrupt_database_and_rebuilds_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prism.db");
+        std::fs::write(&path, b"NOT A VALID SQLITE DATABASE FILE - CORRUPTED").unwrap();
+        let (db, quarantined) = Db::open_safe(&path).expect("open_safe must recover from corrupt DB");
+        let backup = quarantined.expect("corrupt DB should be quarantined aside");
+        assert!(backup.exists(), "quarantined backup file must exist");
+        assert!(backup.to_string_lossy().contains("prism.db.corrupt."));
+        assert!(db.downloads().unwrap().is_empty());
+        db.set_setting("recovered", "ok").unwrap();
+        assert_eq!(db.get_setting("recovered").unwrap().as_deref(), Some("ok"));
+    }
+}
+
+fn quarantine_db_files(path: &Path) -> Option<PathBuf> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut primary_backup = None;
+    for suffix in ["", "-wal", "-shm"] {
+        let mut raw = path.as_os_str().to_os_string();
+        raw.push(suffix);
+        let src = PathBuf::from(raw);
+        if src.exists() {
+            let mut dst_raw = path.as_os_str().to_os_string();
+            dst_raw.push(format!(".corrupt.{ts}{suffix}"));
+            let dst = PathBuf::from(dst_raw);
+            if std::fs::rename(&src, &dst).is_ok() && suffix.is_empty() {
+                primary_backup = Some(dst);
+            }
+        }
+    }
+    primary_backup
 }

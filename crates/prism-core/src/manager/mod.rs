@@ -153,7 +153,10 @@ impl Core {
         crate::rt::init();
         std::fs::create_dir_all(&opts.data_dir).context("create data dir")?;
         std::fs::create_dir_all(opts.data_dir.join("logs")).ok();
-        let db = Db::open(&opts.data_dir.join("prism.db")).context("open database")?;
+        let (db, quarantined) = Db::open_safe(&opts.data_dir.join("prism.db")).context("open database")?;
+        if let Some(backup) = quarantined {
+            tracing::warn!("quarantined corrupt database to {}", backup.display());
+        }
         restrict_permissions(&opts.data_dir);
 
         let settings: Settings = db

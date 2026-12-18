@@ -87,9 +87,12 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    private const val TAG_CRASH = "RismCrash"
+
     private fun recordCrashLog(ctx: Context?, tag: String, msg: String, err: Throwable?) {
       try {
         Log.e(tag, msg, err)
+        if (tag != TAG_CRASH) Log.e(TAG_CRASH, msg, err)
         val dir = File(ctx?.filesDir ?: return, "logs")
         dir.mkdirs()
         val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
@@ -933,46 +936,82 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
+    // Install crash logger BEFORE super.onCreate so even theme/window inflation errors are captured.
+    installCrashLogger()
+    try {
+      enableEdgeToEdge()
+    } catch (t: Throwable) {
+      recordCrashLog(this, TAG_CRASH, "enableEdgeToEdge failed safely", t)
+    }
     super.onCreate(savedInstanceState)
     activityRef = WeakReference(this)
     appContextRef = WeakReference(applicationContext)
-    installCrashLogger()
-    applySystemBarAppearance()
-    findViewById<View>(android.R.id.content)?.let { content ->
-      ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
-        syncSafeAreaCssVars(insets)
-        insets
+    try {
+      applySystemBarAppearance()
+    } catch (t: Throwable) {
+      recordCrashLog(this, TAG_CRASH, "applySystemBarAppearance failed safely", t)
+    }
+    try {
+      findViewById<View>(android.R.id.content)?.let { content ->
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+          try { syncSafeAreaCssVars(insets) } catch (_: Throwable) {}
+          insets
+        }
+      }
+    } catch (t: Throwable) {
+      recordCrashLog(this, TAG_CRASH, "insets listener setup failed safely", t)
+    }
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val lp = window.attributes
+        lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        window.attributes = lp
+      }
+    } catch (t: Throwable) {
+      recordCrashLog(this, TAG_CRASH, "cutout mode setup failed safely", t)
+    }
+    try {
+      handleShareIntent(intent, notifyWebView = false)
+    } catch (t: Throwable) {
+      recordCrashLog(this, TAG_CRASH, "handleShareIntent failed safely", t)
+    }
+    // Defer non-essential startup init until after first frame so launch stays fast and crash-proof.
+    mainHandler.post {
+      try {
+        ensureNotificationChannels(applicationContext)
+        resolveDefaultDownloadDir(applicationContext)
+      } catch (t: Throwable) {
+        recordCrashLog(applicationContext, TAG_CRASH, "deferred startup init failed safely", t)
       }
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      val lp = window.attributes
-      lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-      window.attributes = lp
-    }
-    ensureNotificationChannels(this)
-    resolveDefaultDownloadDir(this)
-    handleShareIntent(intent, notifyWebView = false)
   }
 
   private fun installCrashLogger() {
     val appCtx = applicationContext
     val prev = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-      recordCrashLog(appCtx, TAG_RISM, "FATAL uncaught exception on ${thread.name}", throwable)
+      recordCrashLog(appCtx, TAG_CRASH, "FATAL uncaught exception on ${thread.name}", throwable)
       prev?.uncaughtException(thread, throwable)
     }
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
-    applySystemBarAppearance()
-    ViewCompat.requestApplyInsets(window.decorView)
+    try {
+      applySystemBarAppearance()
+      ViewCompat.requestApplyInsets(window.decorView)
+    } catch (t: Throwable) {
+      recordCrashLog(this, TAG_CRASH, "onConfigurationChanged failed safely", t)
+    }
   }
 
   override fun onResume() {
     super.onResume()
-    applySystemBarAppearance()
+    try {
+      applySystemBarAppearance()
+    } catch (t: Throwable) {
+      recordCrashLog(this, TAG_CRASH, "onResume appearance sync failed safely", t)
+    }
     dispatchResumeEvent()
   }
 
@@ -993,11 +1032,15 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
-    webView.setBackgroundColor(Color.TRANSPARENT)
-    webView.overScrollMode = View.OVER_SCROLL_NEVER
-    webViewRef = WeakReference(webView)
-    applyWebViewAlgorithmicDarkening()
-    ViewCompat.requestApplyInsets(webView)
+    try {
+      webView.setBackgroundColor(Color.TRANSPARENT)
+      webView.overScrollMode = View.OVER_SCROLL_NEVER
+      webViewRef = WeakReference(webView)
+      applyWebViewAlgorithmicDarkening()
+      ViewCompat.requestApplyInsets(webView)
+    } catch (t: Throwable) {
+      recordCrashLog(this, TAG_CRASH, "onWebViewCreate setup failed safely", t)
+    }
     if (pendingShares.isNotEmpty()) {
       webView.postDelayed({
         webView.evaluateJavascript(

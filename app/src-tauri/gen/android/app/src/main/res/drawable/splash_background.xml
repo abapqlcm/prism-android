@@ -27,9 +27,10 @@
                 android:endColor="#007C6CFF" />
         </shape>
     </item>
+    <!-- Use drawable/splash_logo (VectorDrawable), never adaptive-icon mipmap inside bitmap -->
     <item android:gravity="center" android:bottom="28dp">
         <bitmap
             android:gravity="center"
-            android:src="@mipmap/ic_launcher" />
+            android:src="@drawable/splash_logo" />
     </item>
 </layer-list>

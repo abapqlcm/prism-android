@@ -2011,3 +2011,71 @@ async fn stress_10x_start_and_complete_including_redownload_over_existing_file()
     assert_eq!(core.statistics().unwrap().total.files, 10);
     core.shutdown().await;
 }
+
+/// Upgrade smoke test: simulates upgrading over run-52 persisted state (existing completed APK,
+/// trashed legacy item, 32-connection settings, WAL files) and asserts clean zero-panic boot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn upgrade_over_run52_state_with_trashed_and_existing_items_boots_cleanly() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    let dl_root = tmp.path().join("Download").join("Rism");
+    std::fs::create_dir_all(dl_root.join("APK")).unwrap();
+    {
+        let core = Core::start(CoreOptions {
+            data_dir: data_dir.clone(),
+            ipc: false,
+            clipboard: false,
+        })
+        .await
+        .unwrap();
+        core.update_settings(&serde_json::json!({
+            "downloads": { "defaultDir": dl_root, "useCategoryFolders": true, "defaultConnections": 32, "maxConnections": 32 },
+            "general": { "useTrash": true, "showCaptureDialog": true },
+        }))
+        .unwrap();
+        let added = core
+            .add_items(
+                vec![
+                    NewItem {
+                        url: "https://example.com/v2rayNG_2.4.6.apk".into(),
+                        file_name: Some("v2rayNG_2.4.6.apk".into()),
+                        save_dir: Some(dl_root.join("APK")),
+                        category: Some("apk".into()),
+                        ..Default::default()
+                    },
+                    NewItem {
+                        url: "https://example.com/old-trashed.zip".into(),
+                        file_name: Some("old-trashed.zip".into()),
+                        save_dir: Some(dl_root.join("Compressed")),
+                        category: Some("compressed".into()),
+                        ..Default::default()
+                    },
+                ],
+                StartMode::Later,
+            )
+            .unwrap();
+        core.update_item(&added[0].id, prism_core::manager::ItemPatch {
+            file_name: Some("v2rayNG_2.4.6.apk".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        // Second item moved to trash (run-52 had Trash!)
+        core.delete_items(&[added[1].id.clone()], false, false).await.unwrap();
+        core.shutdown().await;
+    }
+    // Reopen with upgraded safe-mode DB check and verify bootstrap succeeds with zero panic.
+    let (db, quarantined) = prism_core::db::Db::open_safe(&data_dir.join("prism.db")).unwrap();
+    assert!(quarantined.is_none(), "valid run-52 DB must NOT be quarantined");
+    drop(db);
+    let core = Core::start(CoreOptions {
+        data_dir,
+        ipc: false,
+        clipboard: false,
+    })
+    .await
+    .unwrap();
+    let boot = core.bootstrap();
+    assert_eq!(boot.items.len(), 2);
+    assert_eq!(boot.settings.downloads.default_connections, 32);
+    core.shutdown().await;
+}
