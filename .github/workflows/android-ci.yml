@@ -219,7 +219,7 @@ jobs:
   launch-smoke-test:
     name: Launch smoke test (Android emulator, fresh + upgrade + corrupt DB)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -239,21 +239,13 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK environment
-        run: |
-          if [ -z "${ANDROID_HOME:-}" ]; then export ANDROID_HOME=$HOME/Android/Sdk; fi
-          if [ -z "${ANDROID_SDK_ROOT:-}" ]; then export ANDROID_SDK_ROOT=$ANDROID_HOME; fi
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          sudo chmod 666 /dev/kvm || true
+          ls -la /dev/kvm || true
 
       - name: Install frontend dependencies & build Android bundle
         working-directory: app
@@ -271,16 +263,19 @@ jobs:
           TAURI_ANDROID_TARGET_LIST: x86_64
         run: npx tauri android build --debug --apk --target x86_64 --config src-tauri/tauri.android.conf.json
 
-      - name: Boot Android 14 emulator & run launch smoke tests (fresh 10x, run-52 upgrade, corrupt DB)
-        run: |
-          APK_DEBUG=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f | head -n 1)
-          echo "Using debug APK: $APK_DEBUG"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "emulator" "system-images;android-34;default;x86_64"
-          echo "no" | avdmanager create avd -n rism_api34 -k "system-images;android-34;default;x86_64" -f --device "pixel_6"
-          mkdir -p /tmp/rism-smoke
-          "$ANDROID_HOME/emulator/emulator" -avd rism_api34 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 >/tmp/rism-smoke/emulator.log 2>&1 &
-          bash .github/scripts/launch-smoke-test.sh "$APK_DEBUG" /tmp/rism-smoke
+      - name: Run Android 14 emulator launch smoke tests (fresh 10x, run-52 upgrade, corrupt DB)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          ram-size: 3072M
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            APK_DEBUG=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f | head -n 1)
+            echo "Using debug APK: $APK_DEBUG"
+            bash .github/scripts/launch-smoke-test.sh "$APK_DEBUG" /tmp/rism-smoke
 
       - name: Upload smoke test logs
         if: always()

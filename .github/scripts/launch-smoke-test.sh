@@ -14,21 +14,32 @@ mkdir -p "$OUT_DIR"
 log() { echo "[rism-smoke] $*"; }
 
 wait_boot() {
-  log "Waiting for emulator boot..."
-  adb wait-for-device
-  for _ in $(seq 1 90); do
+  log "Waiting for emulator boot (adb devices)..."
+  adb devices
+  if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; then
+    log "Emulator already booted: Android $(adb shell getprop ro.build.version.release | tr -d "\r") (API $(adb shell getprop ro.build.version.sdk | tr -d "\r"))"
+    return 0
+  fi
+  timeout 180 adb wait-for-device || {
+    log "FAIL: adb wait-for-device timed out after 180s"
+    [ -f "$OUT_DIR/emulator.log" ] && tail -n 40 "$OUT_DIR/emulator.log"
+    return 3
+  }
+  for _ in $(seq 1 60); do
     if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; then
       break
     fi
     sleep 3
   done
   [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ] || {
-    log "FAIL: emulator did not finish booting"
+    log "FAIL: emulator sys.boot_completed never reached 1"
+    [ -f "$OUT_DIR/emulator.log" ] && tail -n 40 "$OUT_DIR/emulator.log"
     return 3
   }
   adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
   adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
   adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+  adb shell input keyevent 82 >/dev/null 2>&1 || true
   log "Emulator booted: Android $(adb shell getprop ro.build.version.release | tr -d "\r") (API $(adb shell getprop ro.build.version.sdk | tr -d "\r"))"
 }
 
