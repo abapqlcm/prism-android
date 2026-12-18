@@ -220,8 +220,6 @@ jobs:
     name: Launch smoke test (Android emulator, fresh + upgrade + corrupt DB)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: build
-    if: always() && needs.build.result == 'success'
     steps:
       - uses: actions/checkout@v4
 
@@ -277,8 +275,11 @@ jobs:
         run: |
           APK_DEBUG=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f | head -n 1)
           echo "Using debug APK: $APK_DEBUG"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "emulator" "system-images;android-34;default;x86_64"
           echo "no" | avdmanager create avd -n rism_api34 -k "system-images;android-34;default;x86_64" -f --device "pixel_6"
-          "$ANDROID_HOME/emulator/emulator" -avd rism_api34 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 &
+          mkdir -p /tmp/rism-smoke
+          "$ANDROID_HOME/emulator/emulator" -avd rism_api34 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -memory 3072 >/tmp/rism-smoke/emulator.log 2>&1 &
           bash .github/scripts/launch-smoke-test.sh "$APK_DEBUG" /tmp/rism-smoke
 
       - name: Upload smoke test logs
