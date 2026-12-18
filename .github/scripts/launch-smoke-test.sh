@@ -108,7 +108,7 @@ db.close()
 PY
   adb push "$tmp_dir/rism_android_prefs.xml" /data/local/tmp/rism_android_prefs.xml >/dev/null
   adb push "$tmp_dir/prism.db" /data/local/tmp/prism.db >/dev/null
-  adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs files && cp /data/local/tmp/rism_android_prefs.xml shared_prefs/rism_android_prefs.xml && cp /data/local/tmp/prism.db files/prism.db'"
+  adb shell "run-as $PKG sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/rism_android_prefs.xml shared_prefs/rism_android_prefs.xml && cp /data/local/tmp/prism.db prism.db'"
   log "Seeded run-52 upgrade state (legacy SharedPreferences + trashed/completed items + 32 conns)"
 }
 
@@ -135,10 +135,11 @@ main() {
   # Path C: Corrupt prism.db quarantine recovery (must never crash-loop)
   printf "CORRUPT_NOT_SQLITE_BYTES_0123456789" > "$OUT_DIR/corrupt.db"
   adb push "$OUT_DIR/corrupt.db" /data/local/tmp/corrupt.db >/dev/null
-  adb shell "run-as $PKG sh -c 'cp /data/local/tmp/corrupt.db files/prism.db'"
+  adb shell "run-as $PKG sh -c 'cp /data/local/tmp/corrupt.db prism.db && rm -f prism.db.corrupt.*'"
   launch_and_verify "corrupt-db-recovery" 6 || exit 13
-  adb shell "run-as $PKG ls files/" | grep -q "prism.db.corrupt." || { log "FAIL: corrupt DB was not quarantined!"; exit 14; }
-  log "PASS: Path C corrupt DB quarantined and app booted cleanly!"
+  adb shell "run-as $PKG ls -1" | grep -q "prism.db.corrupt." || { log "FAIL: corrupt DB was not quarantined!"; adb shell "run-as $PKG ls -la"; exit 14; }
+  adb shell "run-as $PKG ls -1" | grep -qx "prism.db" || { log "FAIL: rebuilt prism.db missing!"; exit 15; }
+  log "PASS: Path C corrupt DB quarantined, rebuilt cleanly, and app booted without crashing!"
 }
 
 main "$@"
