@@ -152,7 +152,8 @@ describe("Rism Android bugfix4 + crash/perm regression guards", () => {
     expect(app).not.toContain("openTrash");
     expect(app).not.toContain("emptyTrash");
     const splashBg = read("../../src-tauri/gen/android/app/src/main/res/drawable/splash_background.xml");
-    expect(splashBg).toContain("@drawable/splash_logo");
+    expect(splashBg).toContain('android:drawable="@drawable/splash_logo"');
+    expect(splashBg).not.toContain("<bitmap");
     expect(splashBg).not.toContain("@mipmap/ic_launcher");
     const kt = read("../../src-tauri/gen/android/app/src/main/java/app/rism/manager/MainActivity.kt");
     expect(kt).toContain("TAG_CRASH = \"RismCrash\"");
