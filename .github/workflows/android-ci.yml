@@ -272,10 +272,7 @@ jobs:
           profile: pixel_6
           ram-size: 3072M
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            APK_DEBUG=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f | head -n 1)
-            echo "Using debug APK: $APK_DEBUG"
-            bash .github/scripts/launch-smoke-test.sh "$APK_DEBUG" /tmp/rism-smoke
+          script: bash .github/scripts/launch-smoke-test.sh "$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f | head -n 1)" /tmp/rism-smoke
 
       - name: Upload smoke test logs
         if: always()
